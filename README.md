@@ -14,8 +14,6 @@ Output is Mermaid by default, so you can paste the diagram into Markdown. Graphv
 
 The command is `infradiagram`. `infragraph` on PyPI is a different project.
 
-Once this package is published:
-
 ```bash
 pipx install infradiagram
 # or
