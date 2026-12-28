@@ -695,6 +695,20 @@ function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function metadataName(doc) {
+  const block = /^metadata:[ \t]*\n((?:[ \t]+.*\n?|\n)*)/m.exec(doc);
+  if (!block) return null;
+  const lines = block[1].split("\n").filter((line) => line.trim());
+  if (!lines.length) return null;
+  const indent = lines[0].search(/\S/);
+  for (const line of lines) {
+    if (line.search(/\S/) !== indent) continue;
+    const match = /^\s*name:\s*["']?([^"'#\s]+)["']?/.exec(line);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 function definitionFor(node) {
   if (redacted || node.provider === "service") return "";
   const text = drawnFiles.get(node.source) || "";
@@ -732,7 +746,9 @@ function definitionFor(node) {
     const docs = text.split(/^---\s*$/m);
     const kind = new RegExp(`^kind:\\s*["']?${escapeRegex(node.type)}["']?\\s*$`, "m");
     const same = docs.filter((item) => kind.test(item));
-    const doc = same.find((item) => item.includes(node.name)) || same[0];
+    const named = same.filter((item) => metadataName(item) === node.name);
+    const namespace = (node.scope || "").replace(/^ns: /, "");
+    const doc = named.find((item) => new RegExp(`^\\s+namespace:\\s*["']?${escapeRegex(namespace)}["']?\\s*$`, "m").test(item)) || named[0] || same[0];
     if (doc) return doc.trim();
   }
   return text.trim().slice(0, 4000);
