@@ -1,55 +1,110 @@
 const NODE_W = 176;
 const NODE_H = 84;
 
-function rankNodes(nodes, edges) {
-  const ids = nodes.map((node) => node.id);
-  const incoming = new Map(ids.map((id) => [id, 0]));
-  const outs = new Map(ids.map((id) => [id, []]));
-  for (const edge of edges) {
-    if (!incoming.has(edge.from) || !incoming.has(edge.to)) continue;
-    incoming.set(edge.to, incoming.get(edge.to) + 1);
-    outs.get(edge.from).push(edge.to);
-  }
-  const rank = new Map();
-  const queue = ids.filter((id) => incoming.get(id) === 0);
-  queue.forEach((id) => rank.set(id, 0));
-  for (let i = 0; i < queue.length; i += 1) {
-    const id = queue[i];
-    for (const next of outs.get(id)) {
-      if (rank.has(next)) continue;
-      rank.set(next, rank.get(id) + 1);
-      queue.push(next);
-    }
-  }
-  for (const id of ids) if (!rank.has(id)) rank.set(id, 0);
-  return rank;
+const KIND_TIERS = {
+  Gateway: 0, GatewayClass: 0, Ingress: 0, IngressRoute: 0, HTTPRoute: 0, GRPCRoute: 0, TCPRoute: 0,
+  TLSRoute: 0, Middleware: 1, ReferenceGrant: 1,
+  Service: 2, ScaledObject: 2, ScaledJob: 2, HorizontalPodAutoscaler: 2,
+  Deployment: 3, StatefulSet: 3, DaemonSet: 3, ReplicaSet: 3, Pod: 3, Job: 3, CronJob: 3,
+  RoleBinding: 4, ClusterRoleBinding: 4, NetworkPolicy: 4,
+  ServiceAccount: 5, Role: 5, ClusterRole: 5, ConfigMap: 5, Secret: 5, PersistentVolumeClaim: 5,
+  TriggerAuthentication: 5, Namespace: 6,
+};
+
+const CATEGORY_TIERS = {
+  Network: 1, Scaling: 2, Compute: 3, Messaging: 4, Database: 5, Storage: 5, Config: 5, Security: 5, Other: 4,
+};
+
+function tierOf(node) {
+  if (node.provider === "kubernetes" && node.type in KIND_TIERS) return KIND_TIERS[node.type];
+  return CATEGORY_TIERS[node.category] ?? 4;
 }
 
-function layoutColumns(nodes, edges, compact) {
-  const gapX = compact ? 28 : 56;
-  const gapY = compact ? 10 : 20;
-  const rank = rankNodes(nodes, edges);
-  const columns = [];
-  for (const node of nodes) (columns[rank.get(node.id)] ||= []).push(node);
-  const filled = columns.filter(Boolean);
-  const maxRows = filled.length === 1 && nodes.length > 3
-    ? Math.max(2, Math.ceil(Math.sqrt(nodes.length / 2)))
-    : Math.max(6, Math.ceil(Math.sqrt(nodes.length) * 1.5));
-  const blocks = filled.map((column) => {
-    const lanes = Math.ceil(column.length / maxRows);
-    return { column, lanes, rows: Math.ceil(column.length / lanes) };
+function components(nodes, edges) {
+  const parent = new Map(nodes.map((node) => [node.id, node.id]));
+  const root = (id) => {
+    while (parent.get(id) !== id) {
+      parent.set(id, parent.get(parent.get(id)));
+      id = parent.get(id);
+    }
+    return id;
+  };
+  for (const edge of edges) {
+    if (parent.has(edge.from) && parent.has(edge.to)) parent.set(root(edge.from), root(edge.to));
+  }
+  const groups = new Map();
+  for (const node of nodes) {
+    const key = root(node.id);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(node);
+  }
+  return Array.from(groups.values());
+}
+
+function flowColumns(nodes, edges) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const tier = new Map(nodes.map((node) => [node.id, tierOf(node)]));
+  const outs = new Map(nodes.map((node) => [node.id, []]));
+  const ins = new Map(nodes.map((node) => [node.id, []]));
+  for (const edge of edges) {
+    if (!byId.has(edge.from) || !byId.has(edge.to) || edge.from === edge.to) continue;
+    // Keep links flowing left to right even when the source is a later tier.
+    const [a, b] = tier.get(edge.from) <= tier.get(edge.to) ? [edge.from, edge.to] : [edge.to, edge.from];
+    outs.get(a).push(b);
+    ins.get(b).push(a);
+  }
+  const order = nodes.map((node) => node.id).sort((a, b) => tier.get(a) - tier.get(b));
+  const column = new Map();
+  const pending = new Map(order.map((id) => [id, ins.get(id).length]));
+  const queue = order.filter((id) => pending.get(id) === 0);
+  for (let i = 0; i < queue.length; i += 1) {
+    const id = queue[i];
+    let col = tier.get(id) * 100;
+    for (const prev of ins.get(id)) if (column.has(prev)) col = Math.max(col, column.get(prev) + 1);
+    column.set(id, col);
+    for (const next of outs.get(id)) {
+      pending.set(next, pending.get(next) - 1);
+      if (pending.get(next) === 0) queue.push(next);
+    }
+  }
+  for (const id of order) if (!column.has(id)) column.set(id, tier.get(id) * 100);
+
+  const keys = Array.from(new Set(column.values())).sort((a, b) => a - b);
+  const columns = keys.map(() => []);
+  const index = new Map(keys.map((key, i) => [key, i]));
+  for (const node of nodes) columns[index.get(column.get(node.id))].push(node);
+
+  const row = new Map();
+  columns.forEach((members, i) => {
+    if (i > 0) {
+      const weight = (node) => {
+        const rows = ins.get(node.id).filter((id) => row.has(id)).map((id) => row.get(id));
+        return rows.length ? rows.reduce((a, b) => a + b, 0) / rows.length : Infinity;
+      };
+      members.sort((a, b) => weight(a) - weight(b));
+    }
+    members.forEach((node, r) => row.set(node.id, r));
+  });
+  return columns;
+}
+
+function placeColumns(columns, compact, maxRows) {
+  const gapX = compact ? 32 : 64;
+  const gapY = compact ? 10 : 18;
+  const blocks = columns.map((members) => {
+    const lanes = Math.ceil(members.length / maxRows);
+    return { members, lanes, rows: Math.ceil(members.length / lanes) };
   });
   const rows = Math.max(1, ...blocks.map((block) => block.rows));
   const height = rows * NODE_H + (rows - 1) * gapY;
   const placed = {};
   let x = 0;
-  for (const { column, lanes, rows: blockRows } of blocks) {
-    const columnHeight = blockRows * NODE_H + (blockRows - 1) * gapY;
-    const top = (height - columnHeight) / 2;
-    column.forEach((node, index) => {
+  for (const { members, lanes, rows: blockRows } of blocks) {
+    const top = (height - (blockRows * NODE_H + (blockRows - 1) * gapY)) / 2;
+    members.forEach((node, i) => {
       placed[node.id] = {
-        x: x + (index % lanes) * (NODE_W + gapY),
-        y: top + Math.floor(index / lanes) * (NODE_H + gapY),
+        x: x + (i % lanes) * (NODE_W + gapY),
+        y: top + Math.floor(i / lanes) * (NODE_H + gapY),
         w: NODE_W,
         h: NODE_H,
         node,
@@ -57,12 +112,58 @@ function layoutColumns(nodes, edges, compact) {
     });
     x += lanes * NODE_W + (lanes - 1) * gapY + gapX;
   }
-  return { placed, groups: [], width: blocks.length ? x - gapX : 0, height };
+  return { placed, width: blocks.length ? x - gapX : 0, height };
+}
+
+function shift(placed, dx, dy, into) {
+  for (const [id, item] of Object.entries(placed)) into[id] = { ...item, x: item.x + dx, y: item.y + dy };
+}
+
+function pack(items, limit, gapX, gapY) {
+  let x = 0;
+  let y = 0;
+  let rowHeight = 0;
+  let width = 0;
+  for (const item of items) {
+    if (x > 0 && x + item.width > limit) {
+      x = 0;
+      y += rowHeight + gapY;
+      rowHeight = 0;
+    }
+    item.x = x;
+    item.y = y;
+    width = Math.max(width, x + item.width);
+    rowHeight = Math.max(rowHeight, item.height);
+    x += item.width + gapX;
+  }
+  return { width, height: y + rowHeight };
+}
+
+function layoutFlow(nodes, edges, compact) {
+  const parts = components(nodes, edges);
+  const linked = parts.filter((part) => part.length > 1).sort((a, b) => b.length - a.length);
+  const loose = parts.filter((part) => part.length === 1).map((part) => part[0]);
+  const edgesOf = new Map();
+  for (const edge of edges) {
+    if (!edgesOf.has(edge.from)) edgesOf.set(edge.from, []);
+    edgesOf.get(edge.from).push(edge);
+  }
+  const items = linked.map((part) => placeColumns(flowColumns(part, part.flatMap((node) => edgesOf.get(node.id) || [])), compact, 8));
+  if (loose.length) {
+    const columns = flowColumns(loose, []);
+    const rows = Math.max(3, Math.ceil(Math.sqrt(loose.length / 2)));
+    items.push(placeColumns(columns, compact, rows));
+  }
+  const area = items.reduce((sum, item) => sum + item.width * item.height, 0);
+  const widest = Math.max(0, ...items.map((item) => item.width));
+  const gap = compact ? 28 : 48;
+  const size = pack(items, Math.max(widest, Math.sqrt(area) * 1.4), gap, gap);
+  const placed = {};
+  for (const item of items) shift(item.placed, item.x, item.y, placed);
+  return { placed, groups: [], ...size };
 }
 
 function layoutGroups(nodes, edges, compact) {
-  const gap = compact ? 20 : 28;
-  const between = compact ? 16 : 32;
   const pad = 16;
   const byGroup = new Map();
   for (const node of nodes) {
@@ -70,45 +171,46 @@ function layoutGroups(nodes, edges, compact) {
     if (!byGroup.has(key)) byGroup.set(key, []);
     byGroup.get(key).push(node);
   }
-  const rank = rankNodes(nodes, edges);
-  const placed = {};
-  const groups = [];
-  const limit = 900;
-  let x = 0;
-  let y = 10;
-  let rowHeight = 0;
-  let width = 0;
-  for (const [name, members] of byGroup) {
-    members.sort((a, b) => rank.get(a.id) - rank.get(b.id));
-    const cols = members.length > 12 ? 4 : Math.min(members.length, members.length > 4 ? 3 : 2);
-    const rows = Math.ceil(members.length / cols);
-    const w = pad * 2 + cols * NODE_W + (cols - 1) * gap;
-    const h = 24 + pad + rows * NODE_H + (rows - 1) * gap;
-    if (x > 0 && x + w > limit) {
-      x = 0;
-      y += rowHeight + between + 10;
-      rowHeight = 0;
-    }
-    members.forEach((node, index) => {
-      placed[node.id] = {
-        x: x + pad + (index % cols) * (NODE_W + gap),
-        y: y + 24 + Math.floor(index / cols) * (NODE_H + gap),
-        w: NODE_W,
-        h: NODE_H,
-        node,
-      };
-    });
-    groups.push({ name, x, y, w, h });
-    width = Math.max(width, x + w);
-    rowHeight = Math.max(rowHeight, h);
-    x += w + between;
+  const owner = new Map(nodes.map((node) => [node.id, node.group || "Other"]));
+  const inner = new Map();
+  for (const edge of edges) {
+    const key = owner.get(edge.from);
+    if (key === undefined || key !== owner.get(edge.to)) continue;
+    if (!inner.has(key)) inner.set(key, []);
+    inner.get(key).push(edge);
   }
-  return { placed, groups, width, height: y + rowHeight };
+  const boxes = Array.from(byGroup, ([name, members]) => {
+    const flow = layoutFlow(members, inner.get(name) || [], compact);
+    return { name, flow, width: flow.width + pad * 2, height: flow.height + 24 + pad };
+  });
+  const area = boxes.reduce((sum, box) => sum + box.width * box.height, 0);
+  const widest = Math.max(0, ...boxes.map((box) => box.width));
+  const gap = compact ? 20 : 36;
+  const size = pack(boxes, Math.max(widest, 900, Math.sqrt(area) * 1.4), gap, gap + 10);
+  const placed = {};
+  const groups = boxes.map((box) => {
+    shift(box.flow.placed, box.x + pad, box.y + 10 + 24, placed);
+    return { name: box.name, x: box.x, y: box.y + 10, w: box.width, h: box.height };
+  });
+  return { placed, groups, width: size.width, height: size.height + 10 };
+}
+
+function layoutClusters(nodes, compact) {
+  const gap = compact ? 24 : 48;
+  const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length * 1.5)));
+  const placed = {};
+  nodes.forEach((node, i) => {
+    placed[node.id] = { x: (i % cols) * (NODE_W + gap), y: Math.floor(i / cols) * (NODE_H + gap), w: NODE_W, h: NODE_H, node };
+  });
+  const rows = Math.ceil(nodes.length / cols);
+  const used = Math.min(cols, nodes.length);
+  return { placed, groups: [], width: used * NODE_W + (used - 1) * gap, height: rows * NODE_H + (rows - 1) * gap };
 }
 
 function layoutGraph(nodes, edges, compact) {
+  if (nodes.length && nodes[0].cluster !== undefined) return layoutClusters(nodes, compact);
   const grouped = nodes.some((node) => node.group);
-  return grouped ? layoutGroups(nodes, edges, compact) : layoutColumns(nodes, edges, compact);
+  return grouped ? layoutGroups(nodes, edges, compact) : layoutFlow(nodes, edges, compact);
 }
 
 if (typeof self !== "undefined" && typeof self.importScripts === "function" && typeof document === "undefined") {
