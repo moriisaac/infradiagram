@@ -1011,6 +1011,22 @@ function edgePath(from, to) {
   return `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
 }
 
+const CATEGORY_COLORS = {
+  Network: "#3b82f6",
+  Compute: "#8b5cf6",
+  Config: "#10b981",
+  Scaling: "#f59e0b",
+  Security: "#ef4444",
+  Database: "#06b6d4",
+  Storage: "#14b8a6",
+  Messaging: "#ec4899",
+  Other: "#94a3b8",
+};
+
+function categoryColor(category) {
+  return CATEGORY_COLORS[category] || CATEGORY_COLORS.Other;
+}
+
 function renderNode(item) {
   const { node, x, y, w, h } = item;
   const tech = nodeTech(node);
@@ -1020,15 +1036,19 @@ function renderNode(item) {
   tip.textContent = node.label;
   const pillW = tech.length * 6 + 12;
   const copies = (node.copies || []).length;
+  const kind = clip(node.category || "Other", 14);
   group.append(
     tip,
     svgEl("rect", { class: "card", x, y, width: w, height: h, rx: 12 }),
     svgEl("rect", { class: `pill ${tone}`, x: x + 12, y: y + 12, width: pillW, height: 17, rx: 4 }),
     svgText(`pill-text ${tone}`, x + 12 + pillW / 2, y + 24, tech, { "text-anchor": "middle" }),
-    svgText("node-kind", x + w - 12, y + 24, clip(node.category || "Other", 16), { "text-anchor": "end" }),
+    svgText("node-kind", x + w - 12, y + 24, kind, { "text-anchor": "end" }),
     svgText("node-name", x + 12, y + 49, clip(node.name || node.label, 22)),
     svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, copies > 1 ? 19 : 24)),
   );
+  if (!node.cluster) {
+    group.append(svgEl("circle", { class: "kind-dot", cx: x + w - 12 - kind.length * 6 - 7, cy: y + 20.5, r: 3, fill: categoryColor(node.category) }));
+  }
   if (copies > 1) {
     const label = `×${copies}`;
     const width = label.length * 6 + 10;
