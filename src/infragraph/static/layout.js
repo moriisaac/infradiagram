@@ -32,7 +32,9 @@ function layoutColumns(nodes, edges, compact) {
   const columns = [];
   for (const node of nodes) (columns[rank.get(node.id)] ||= []).push(node);
   const filled = columns.filter(Boolean);
-  const maxRows = Math.max(6, Math.ceil(Math.sqrt(nodes.length) * 1.5));
+  const maxRows = filled.length === 1 && nodes.length > 3
+    ? Math.max(2, Math.ceil(Math.sqrt(nodes.length / 2)))
+    : Math.max(6, Math.ceil(Math.sqrt(nodes.length) * 1.5));
   const blocks = filled.map((column) => {
     const lanes = Math.ceil(column.length / maxRows);
     return { column, lanes, rows: Math.ceil(column.length / lanes) };

@@ -803,6 +803,7 @@ function clusteredGraph(data) {
     type: "cluster",
     name: key,
     source: key,
+    cluster: key,
     category: "Cluster",
     count: members.length,
     tech: nodeTech(members[0]),
