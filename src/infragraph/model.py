@@ -16,6 +16,8 @@ class Node:
     status: str | None = None
 
     def label(self) -> str:
+        if self.provider == "service":
+            return self.name
         return f"{self.type}.{self.name}" if self.provider != "kubernetes" else f"{self.type}/{self.name}"
 
 

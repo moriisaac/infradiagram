@@ -17,6 +17,7 @@ def to_dict(graph: Graph) -> dict:
                 "tags": n.tags,
                 "label": n.label(),
                 **({"status": n.status} if n.status else {}),
+                **({"members": n.body.get("members", [])} if n.provider == "service" else {}),
             }
             for n in graph.nodes
         ],

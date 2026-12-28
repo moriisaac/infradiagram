@@ -5,6 +5,7 @@ from xml.sax.saxutils import escape
 from infragraph.grouping import category_for
 from infragraph.model import Graph, Node
 from infragraph.render.layout import Box, layout
+from infragraph.services import owner_of
 
 MARGIN = 32
 CATEGORY_COLORS = {
@@ -19,7 +20,7 @@ EDGE_STYLES = {
     "reference": ("#94a3b8", "4 4"),
     "depends_on": ("#94a3b8", "8 4 2 4"),
 }
-TECH_COLORS = {"TF": ("#f3e8ff", "#7e22ce"), "CFN": ("#ffedd5", "#c2410c"), "K8S": ("#dbeafe", "#1d4ed8")}
+TECH_COLORS = {"SVC": ("#e0e7ff", "#4338ca"), "TF": ("#f3e8ff", "#7e22ce"), "CFN": ("#ffedd5", "#c2410c"), "K8S": ("#dbeafe", "#1d4ed8")}
 STATUS_STYLES = {
     "added": ("#16a34a", "#f0fdf4", "+"),
     "modified": ("#d97706", "#fffbeb", "~"),
@@ -38,6 +39,8 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _tech(node: Node) -> str:
+    if node.provider == "service":
+        return "SVC"
     if node.provider == "kubernetes":
         return "K8S"
     return "CFN" if "::" in node.type else "TF"
@@ -70,6 +73,14 @@ def _edge_path(a: Box, b: Box, vertical: bool = False) -> str:
     return f"M{p[0]} {p[1]}C{p[2]} {p[3]} {p[4]} {p[5]} {p[6]} {p[7]}"
 
 
+def _subtitle(node: Node) -> str:
+    if node.provider != "service":
+        return node.type
+    count = len(node.body.get("members", []))
+    owner = owner_of(node)
+    return f"{owner} · {count} resources" if owner else f"{count} resources"
+
+
 def _node(node: Node, b: Box, dim: bool = False) -> str:
     tech = _tech(node)
     bg, ink = TECH_COLORS[tech]
@@ -88,7 +99,7 @@ def _node(node: Node, b: Box, dim: bool = False) -> str:
         f'<circle cx="{_n(x + b.w - 16 - len(category) * 6)}" cy="{_n(y + 16.5)}" r="3" fill="{CATEGORY_COLORS.get(category, "#94a3b8")}"/>'
         f'<text x="{_n(x + b.w - 10)}" y="{_n(y + 20)}" text-anchor="end" font-family="{MONO}" font-size="10" fill="#64748b">{escape(category)}</text>'
         f'<text x="{_n(x + 10)}" y="{_n(y + 40)}" font-family="{SANS}" font-size="12" font-weight="600" fill="#0f172a">{escape(_clip(name, 26))}</text>'
-        f'<text x="{_n(x + 10)}" y="{_n(y + 54)}" font-family="{MONO}" font-size="10" fill="#64748b">{escape(_clip(node.type, 28))}</text>'
+        f'<text x="{_n(x + 10)}" y="{_n(y + 54)}" font-family="{MONO}" font-size="10" fill="#64748b">{escape(_clip(_subtitle(node), 28))}</text>'
         "</g>"
     )
 
