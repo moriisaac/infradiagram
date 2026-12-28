@@ -59,7 +59,7 @@ function layoutColumns(nodes, edges, compact) {
 }
 
 function layoutGroups(nodes, edges, compact) {
-  const gap = compact ? 8 : 12;
+  const gap = compact ? 20 : 28;
   const between = compact ? 16 : 32;
   const pad = 16;
   const byGroup = new Map();

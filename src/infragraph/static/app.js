@@ -648,7 +648,30 @@ function paintSelection(svg) {
   const node = (lastGraph.nodes || []).find((item) => item.id === selectedId) || null;
   showDetail(node && node.type !== "cluster" ? node : null, lastGraph.edges || []);
   const selectedEl = selectedId ? svg.querySelector(`.node[data-id="${CSS.escape(selectedId)}"]`) : null;
+  if (selectedEl && !detailEl.hidden) keepVisible(svg, selectedEl);
   faceLookAt(selectedEl);
+}
+
+function keepVisible(svg, nodeEl) {
+  const canvas = canvasEl.getBoundingClientRect();
+  const panel = detailEl.getBoundingClientRect();
+  const card = nodeEl.getBoundingClientRect();
+  const margin = 16;
+  const bottomSheet = panel.top > canvas.top + 40;
+  const right = bottomSheet ? canvas.right - margin : panel.left - margin;
+  const bottom = bottomSheet ? panel.top - margin : canvas.bottom - 80;
+  const left = canvas.left + margin;
+  const top = canvas.top + margin;
+  let dx = 0;
+  let dy = 0;
+  if (card.right > right) dx = right - card.right;
+  if (card.left + dx < left) dx = left - card.left;
+  if (card.bottom > bottom) dy = bottom - card.bottom;
+  if (card.top + dy < top) dy = top - card.top;
+  if (!dx && !dy) return;
+  view.x += dx;
+  view.y += dy;
+  applyView(svg);
 }
 
 function clusterKey(node) {
@@ -1148,6 +1171,7 @@ function clearSource() {
   resetFileFilters();
   markSample(null);
   diagramTitle = "Untitled diagram";
+  document.getElementById("group-by").value = "";
   resetDiagram();
   renderFileList();
   hideStatus();
