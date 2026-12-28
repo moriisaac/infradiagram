@@ -106,7 +106,15 @@ button { cursor: pointer; }
 .brand h1 { font-size: 15px; }
 .top-actions { justify-content: flex-end; gap: 8px; }
 
-.face { width: 32px; height: 32px; flex: 0 0 32px; }
+.face {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 112px;
+  height: 112px;
+  z-index: 4;
+  pointer-events: none;
+}
 
 .logo {
   width: 32px;
@@ -485,7 +493,8 @@ html.dark #draw { background: #93c5fd; color: #0f172a; }
 @media (max-width: 860px) {
   .detail { bottom: 72px; }
   .top { grid-template-columns: 1fr auto; }
-  .diagram-name, .face, .logo { display: none; }
+  .diagram-name, .logo { display: none; }
+  .face { width: 88px; height: 88px; }
   .menu-btn { display: grid; }
   .rail {
     position: fixed;
