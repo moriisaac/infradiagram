@@ -78,8 +78,8 @@ def test_api_ignores_git_metadata_instead_of_drawing_it():
     body = response.json()
     labels = [node["label"] for node in body["nodes"]]
     assert labels == ["aws_vpc.main"]
-    assert body["scan"]["kept"] == 2
-    assert body["scan"]["ignored"] == 2
+    assert body["scan"]["kept"] == 1
+    assert body["scan"]["ignored"] == 3
     assert body["scan"]["git"] is True
     assert all("HEAD" not in node["id"] for node in body["nodes"])
 
@@ -94,3 +94,28 @@ def test_api_groups_by_type_and_scope():
     files = sample + [{"path": "provider.tf", "content": 'provider "aws" {\n  region = "eu-west-1"\n}\n'}]
     by_scope = client.post("/api/render", json={"files": files, "group_by": "scope"}).json()
     assert {node["group"] for node in by_scope["nodes"]} == {"eu-west-1"}
+
+
+def test_api_keeps_only_real_infrastructure_in_a_large_repo():
+    files = [{"path": f"repo/config/{i}.yaml", "content": "services:\n  web:\n    image: nginx\n"} for i in range(2000)]
+    files += [{"path": f"repo/data/{i}.json", "content": '{"id": 1}'} for i in range(500)]
+    files += [
+        {"path": f"repo/k8s/{i}.yaml", "content": f"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app-{i}\n"}
+        for i in range(1000)
+    ]
+    response = client.post("/api/render", json={"files": files, "group_by": "scope"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scan"]["kept"] == 1000
+    assert len(body["nodes"]) == 1000
+
+
+def test_api_keeps_kustomize_patches_without_api_version():
+    files = [
+        {"path": "kustomization.yaml", "content": "resources:\n  - cm.yaml\npatches:\n  - path: patch.yaml\n    target:\n      kind: ConfigMap\n      name: app\n"},
+        {"path": "cm.yaml", "content": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: app\n"},
+        {"path": "patch.yaml", "content": "metadata:\n  labels:\n    team: core\n"},
+    ]
+    body = client.post("/api/render", json={"files": files}).json()
+    assert body["scan"]["kept"] == 3
+    assert body["nodes"][0]["tags"] == {"team": "core"}

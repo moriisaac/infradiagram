@@ -1,5 +1,5 @@
 from infragraph.model import Graph
-from infragraph.render.ids import mermaid_id
+from infragraph.render.ids import IdMap, mermaid_id
 
 
 def _dot(value: str) -> str:
@@ -7,7 +7,7 @@ def _dot(value: str) -> str:
 
 
 def to_dot(graph: Graph) -> str:
-    used: dict[str, str] = {}
+    used = IdMap()
     lines = ["digraph infradiagram {", "  rankdir=LR;"]
     if graph.title:
         lines.append(f'  label="{_dot(graph.title)}";')

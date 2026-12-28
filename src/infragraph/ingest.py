@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import PurePosixPath
 
 SKIP_DIRS = {
@@ -84,6 +85,31 @@ def skip_reason(path: str) -> str | None:
     if name in KEEP_NAMES or lower.endswith(".tf.json") or suffix in KEEP_SUFFIXES:
         return None
     return "not an infrastructure file"
+
+
+API_VERSION = re.compile(r"""^["']?apiVersion["']?\s*:""", re.M)
+KIND = re.compile(r"""^["']?kind["']?\s*:""", re.M)
+CFN_RESOURCES = re.compile(r"""^["']?Resources["']?\s*:""", re.M)
+JSON_RESOURCES = re.compile(r'"Resources"\s*:\s*\{')
+
+
+def content_kind(path: str, content: str) -> str | None:
+    """Return terraform, cloudformation, or kubernetes when the file looks like one."""
+    name = PurePosixPath(normalize_path(path)).name
+    lower = name.lower()
+    if lower.endswith((".tf", ".tf.json")):
+        return "terraform"
+    if name in KEEP_NAMES:
+        return "kubernetes"
+    if content.lstrip().startswith("{"):
+        return "cloudformation" if JSON_RESOURCES.search(content) else None
+    if lower.endswith(".json"):
+        return None
+    if CFN_RESOURCES.search(content):
+        return "cloudformation"
+    if lower.endswith((".yaml", ".yml")) and API_VERSION.search(content) and KIND.search(content):
+        return "kubernetes"
+    return None
 
 
 def looks_binary(content: str) -> bool:

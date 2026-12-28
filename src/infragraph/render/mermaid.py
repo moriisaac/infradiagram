@@ -1,9 +1,9 @@
 from infragraph.model import Graph
-from infragraph.render.ids import mermaid_id, mermaid_text
+from infragraph.render.ids import IdMap, mermaid_id, mermaid_text
 
 
 def to_mermaid(graph: Graph) -> str:
-    used: dict[str, str] = {}
+    used = IdMap()
     lines = ["flowchart LR"]
     if graph.title:
         lines.append(f"  %% {mermaid_text(graph.title)}")

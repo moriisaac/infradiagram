@@ -7,11 +7,12 @@ import yaml
 from infragraph.model import Graph, Node
 
 KUSTOMIZE_NAMES = {"kustomization.yaml", "kustomization.yml", "Kustomization"}
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 def _load_docs(text: str) -> list[dict]:
     docs = []
-    for doc in yaml.safe_load_all(text):
+    for doc in yaml.load_all(text, Loader=LOADER):
         if isinstance(doc, dict):
             docs.append(doc)
     return docs
@@ -49,6 +50,11 @@ def _node_id(doc: dict) -> str | None:
     if namespace:
         return f"{namespace}/{kind}/{name}"
     return f"{kind}/{name}"
+
+
+def _namespace(doc: dict) -> str:
+    meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+    return str(meta.get("namespace") or "default")
 
 
 def _labels(doc: dict) -> dict:
@@ -114,6 +120,26 @@ def _merge(base: dict, patch: dict) -> dict:
         else:
             out[key] = value
     return out
+
+
+def kustomize_references(files: dict[str, str]) -> set[str]:
+    found: set[str] = set()
+    for path, text in files.items():
+        if not _is_kustomization(path):
+            continue
+        try:
+            docs = _load_docs(text)
+        except Exception:
+            continue
+        spec = docs[0] if docs else {}
+        for key in ("resources", "bases", "patchesStrategicMerge", "patches"):
+            entries = spec.get(key)
+            for entry in entries if isinstance(entries, list) else []:
+                target = entry.get("path") if isinstance(entry, dict) else entry
+                if isinstance(target, str):
+                    joined = _join(path, target)
+                    found.update((joined, f"{joined}.yaml", f"{joined}.yml"))
+    return found
 
 
 def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
@@ -248,7 +274,8 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
         if not docs:
             continue
         for key in ("resources", "bases"):
-            for entry in docs[0].get(key) or []:
+            entries = docs[0].get(key)
+            for entry in entries if isinstance(entries, list) else []:
                 target = _join(path, str(entry))
                 for name in KUSTOMIZE_NAMES:
                     nested_paths.add(f"{target}/{name}" if target else name)
@@ -263,7 +290,7 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
     for path, text in files.items():
         if path in consumed or _is_kustomization(path):
             continue
-        if not path.endswith((".yaml", ".yml")):
+        if not path.endswith((".yaml", ".yml")) or "apiVersion" not in text or "kind" not in text:
             continue
         try:
             docs = _load_docs(text)
@@ -300,14 +327,26 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
         meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
         by_kind_name[(str(doc.get("kind")), str(meta.get("name")))] = node_id
 
+    workloads = [
+        (other_id, _namespace(other), _labels(other))
+        for other_id, other in objects.items()
+        if str(other.get("kind")) in {"Deployment", "StatefulSet", "DaemonSet", "Pod", "ReplicaSet"}
+    ]
+    by_label: dict[tuple, list[int]] = {}
+    for index, (_, namespace, labels) in enumerate(workloads):
+        for key, value in labels.items():
+            by_label.setdefault((namespace, str(key), str(value)), []).append(index)
+
     for node_id, doc in objects.items():
         kind = doc.get("kind")
         spec = doc.get("spec") if isinstance(doc.get("spec"), dict) else {}
         if kind == "Service":
             selector = spec.get("selector") if isinstance(spec.get("selector"), dict) else {}
-            for other_id, other in objects.items():
-                if other.get("kind") in {"Deployment", "StatefulSet", "DaemonSet", "Pod", "ReplicaSet"}:
-                    if _selector_matches(selector, _labels(other)):
+            if selector:
+                key, value = next(iter(selector.items()))
+                for index in by_label.get((_namespace(doc), str(key), str(value)), []):
+                    other_id, _, labels = workloads[index]
+                    if _selector_matches(selector, labels):
                         graph.add_edge(node_id, other_id, "selector")
         refs: list[tuple[str, str]] = []
         _walk(doc, refs)

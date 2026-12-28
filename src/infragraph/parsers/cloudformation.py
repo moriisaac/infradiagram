@@ -10,7 +10,7 @@ from infragraph.model import Graph, Node
 SUB_REF = re.compile(r"\$\{([A-Za-z0-9]+)(?:\.[^}]*)?\}")
 
 
-class CfnLoader(yaml.SafeLoader):
+class CfnLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
     pass
 
 
@@ -43,7 +43,7 @@ def _load(path: str, text: str):
 
 
 def looks_like_cloudformation(path: str, text: str) -> bool:
-    if not path.endswith((".yaml", ".yml", ".json", ".template")):
+    if not path.endswith((".yaml", ".yml", ".json", ".template")) or "Resources" not in text:
         return False
     try:
         data = _load(path if not path.endswith(".template") else path + ".yaml", text)
@@ -126,19 +126,17 @@ def parse_cloudformation(files: dict[str, str], graph: Graph) -> None:
 
         resources = data.get("Resources") or {}
         logical_ids = set(resources)
-        prefix = ""
         # Keep ids unique when more than one template defines the same logical id.
         existing = graph.node_ids()
+        id_map = {}
 
         for logical_id, body in resources.items():
             if not isinstance(body, dict):
                 graph.warn(f"{path}: resource {logical_id} is not a mapping")
                 continue
             rtype = str(body.get("Type") or "AWS::CloudFormation::Unknown")
-            node_id = logical_id if logical_id not in existing else f"{path}:{logical_id}"
-            if logical_id in existing:
-                prefix = path + ":"
-                node_id = f"{path}:{logical_id}"
+            node_id = str(logical_id) if str(logical_id) not in existing else f"{path}:{logical_id}"
+            id_map[logical_id] = node_id
             props = body.get("Properties") if isinstance(body.get("Properties"), dict) else {}
             graph.add_node(
                 Node(
@@ -150,14 +148,6 @@ def parse_cloudformation(files: dict[str, str], graph: Graph) -> None:
                     tags=_tags(props),
                 )
             )
-
-        id_map = {}
-        for logical_id in logical_ids:
-            candidate = logical_id if f"{path}:{logical_id}" not in graph.node_ids() or logical_id in graph.node_ids() else f"{path}:{logical_id}"
-            if logical_id in graph.node_ids():
-                id_map[logical_id] = logical_id
-            else:
-                id_map[logical_id] = f"{path}:{logical_id}"
 
         for logical_id, body in resources.items():
             if not isinstance(body, dict):

@@ -15,10 +15,10 @@ from infragraph.render.json_out import to_dict
 from infragraph.style import Style, load_style
 
 STATIC = Path(__file__).resolve().parent / "static"
-MAX_FILES = 800
+MAX_FILES = 5_000
 MAX_SCANNED_FILES = 30_000
-MAX_FILE_BYTES = 200_000
-MAX_TOTAL_BYTES = 8_000_000
+MAX_FILE_BYTES = 1_000_000
+MAX_TOTAL_BYTES = 32_000_000
 
 app = FastAPI(title="infradiagram")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -112,16 +112,23 @@ def api_render(payload: RenderIn, request: Request) -> dict:
         incoming[item.path] = item.content
     files, skipped = select_files(incoming)
     if len(files) > MAX_FILES:
-        raise HTTPException(status_code=413, detail=f"at most {MAX_FILES} infrastructure files")
+        raise HTTPException(
+            status_code=413,
+            detail=f"This upload has {len(files):,} infrastructure files. The limit is {MAX_FILES:,}. Try a smaller folder.",
+        )
 
     total = 0
+    oversized = []
     for path, content in files.items():
-        raw = content.encode("utf-8")
-        if len(raw) > MAX_FILE_BYTES:
-            raise HTTPException(status_code=413, detail=f"{path} is too large")
-        total += len(raw)
+        size = len(content.encode("utf-8"))
+        if size > MAX_FILE_BYTES:
+            oversized.append(path)
+            continue
+        total += size
         if total > MAX_TOTAL_BYTES:
-            raise HTTPException(status_code=413, detail="upload is too large")
+            raise HTTPException(status_code=413, detail="This upload is larger than 32 MB. Try a smaller folder.")
+    for path in oversized:
+        del files[path]
     style = None
     if payload.style:
         try:
@@ -129,11 +136,13 @@ def api_render(payload: RenderIn, request: Request) -> dict:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"style file: {exc}") from exc
 
+    fmt = payload.format if payload.format in {"mermaid", "dot", "json"} else "mermaid"
     try:
         graph = build_graph(files, style=style or Style(), group_by=payload.group_by or None)
-        diagram = render(graph, payload.format if payload.format in {"mermaid", "dot", "json"} else "mermaid")
     except (ProjectError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    for path in oversized:
+        graph.warn(f"skipped {path}: larger than 1 MB")
 
     data = to_dict(graph)
     scopes = scopes_for(graph.nodes, files)
@@ -142,7 +151,7 @@ def api_render(payload: RenderIn, request: Request) -> dict:
         node["scope"] = scopes[node["id"]]
     data["mermaid"] = render(graph, "mermaid")
     data["dot"] = render(graph, "dot")
-    data["output"] = diagram
+    data["output"] = data[fmt] if fmt in data else render(graph, fmt)
     data["scan"] = {
         "scanned": len(normalize_files(incoming)),
         "kept": len(files),

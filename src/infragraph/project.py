@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 
 from infragraph.grouping import apply_style, group_graph
-from infragraph.ingest import looks_binary, skip_reason
+from infragraph.ingest import content_kind, looks_binary, skip_reason
 from infragraph.model import Graph
 from infragraph.parsers.cloudformation import looks_like_cloudformation, parse_cloudformation
-from infragraph.parsers.kustomize import parse_kustomize
+from infragraph.parsers.kustomize import kustomize_references, parse_kustomize
 from infragraph.parsers.terraform import parse_terraform
 from infragraph.style import Style
 
@@ -54,11 +54,20 @@ def normalize_files(files: dict[str, str]) -> dict[str, str]:
 def select_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
     kept: dict[str, str] = {}
     skipped: list[str] = []
+    others: dict[str, str] = {}
     for path, content in normalize_files(files).items():
         if skip_reason(path) or looks_binary(content):
             skipped.append(path)
-            continue
-        kept[path] = content
+        elif content_kind(path, content):
+            kept[path] = content
+        else:
+            others[path] = content
+    if others:
+        # Kustomize patches can omit apiVersion or kind.
+        for path in kustomize_references(kept):
+            if path in others:
+                kept[path] = others.pop(path)
+        skipped.extend(others)
     return kept, skipped
 
 
