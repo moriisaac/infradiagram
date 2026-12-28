@@ -49,8 +49,8 @@ def test_home_page():
     response = client.get("/")
     assert response.status_code == 200
     assert "infradiagram" in response.text
-    assert "/static/app.js?v=" in response.text
-    assert "/static/app.css?v=" in response.text
+    assert "/static/workspace.js?v=" in response.text
+    assert "/static/workspace.css?v=" in response.text
     assert response.headers["cache-control"] == "no-store"
 
 

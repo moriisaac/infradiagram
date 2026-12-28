@@ -80,7 +80,7 @@ function layoutGroups(nodes, edges, compact) {
   let width = 0;
   for (const [name, members] of byGroup) {
     members.sort((a, b) => rank.get(a.id) - rank.get(b.id));
-    const cols = Math.min(members.length, members.length > 4 ? 3 : 2);
+    const cols = members.length > 12 ? 4 : Math.min(members.length, members.length > 4 ? 3 : 2);
     const rows = Math.ceil(members.length / cols);
     const w = pad * 2 + cols * NODE_W + (cols - 1) * gap;
     const h = 24 + pad + rows * NODE_H + (rows - 1) * gap;

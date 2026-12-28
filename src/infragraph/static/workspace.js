@@ -33,7 +33,6 @@ let fileQuery = "";
 let fileFilter = "all";
 let visibleRows = [];
 let graphMode = "auto";
-let openCluster = null;
 let pendingGraph = null;
 let compactLayout = false;
 let statusTimer = null;
@@ -781,32 +780,37 @@ function keepVisible(svg, nodeEl) {
   applyView(svg);
 }
 
-let clusterOwners = new Map();
+const CLUSTER_LIMIT = 250;
+let clusterTrail = [];
 
-function clusterGraphOwners(data) {
-  const nodes = data.nodes || [];
-  const owners = new Map();
-  const groups = new Set(nodes.map((node) => node.group).filter(Boolean));
-  if (groups.size > 1) {
-    for (const node of nodes) owners.set(node.id, node.group || "Other");
-    return owners;
-  }
+function clusterKeys(nodes) {
   const dirs = nodes.map((node) => (node.source || "").split("/").slice(0, -1));
   let shared = 0;
   while (dirs.length && dirs[0][shared] !== undefined && dirs.every((dir) => dir[shared] === dirs[0][shared])) shared += 1;
-  const keys = dirs.map((dir) => dir[shared] || dir[shared - 1] || "project");
-  const byFolder = new Set(keys).size > 1;
-  nodes.forEach((node, index) => owners.set(node.id, byFolder ? keys[index] : node.category || "Other"));
-  return owners;
+  const options = [
+    nodes.map((node) => node.group || "Other"),
+    dirs.map((dir) => dir[shared] || dir[shared - 1] || "project"),
+    nodes.map((node) => node.category || "Other"),
+    nodes.map((node) => node.type),
+    nodes.map((node) => (node.source || "").split("/").pop()),
+  ];
+  for (const keys of options) {
+    if (new Set(keys).size > 1) return keys;
+  }
+  return nodes.map((node, index) => `Part ${Math.floor(index / CLUSTER_LIMIT) + 1}`);
 }
 
 function clusteredGraph(data) {
-  clusterOwners = clusterGraphOwners(data);
-  const groups = {};
-  for (const node of data.nodes || []) {
-    (groups[clusterOwners.get(node.id)] ||= []).push(node);
+  const source = data.nodes || [];
+  const keys = clusterKeys(source);
+  const owners = new Map(source.map((node, index) => [node.id, keys[index]]));
+  const groups = new Map();
+  for (const node of source) {
+    const key = owners.get(node.id);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(node);
   }
-  const nodes = Object.entries(groups).map(([key, members]) => ({
+  const nodes = Array.from(groups, ([key, members]) => ({
     id: `cluster:${key}`,
     label: `${key} · ${members.length}`,
     type: "cluster",
@@ -820,29 +824,36 @@ function clusteredGraph(data) {
   const edges = [];
   const seen = new Set();
   for (const edge of data.edges || []) {
-    const from = clusterOwners.get(edge.from);
-    const to = clusterOwners.get(edge.to);
-    if (!from || !to || from === to) continue;
-    const id = `${from}->${to}`;
+    const from = owners.get(edge.from);
+    const to = owners.get(edge.to);
+    if (from === undefined || to === undefined || from === to) continue;
+    const id = JSON.stringify([from, to]);
     if (seen.has(id)) continue;
     seen.add(id);
     edges.push({ from: `cluster:${from}`, to: `cluster:${to}`, kind: "reference" });
   }
-  return { nodes, edges, clustered: true };
+  return { nodes, edges, clustered: true, base: data, owners };
 }
 
-function graphForCluster(data, key) {
-  const nodes = (data.nodes || []).filter((node) => clusterOwners.get(node.id) === key);
+function graphForCluster(view, key) {
+  const nodes = (view.base.nodes || []).filter((node) => view.owners.get(node.id) === key);
   const ids = new Set(nodes.map((node) => node.id));
-  const edges = (data.edges || []).filter((edge) => ids.has(edge.from) && ids.has(edge.to));
-  return { nodes, edges };
+  const edges = (view.base.edges || []).filter((edge) => ids.has(edge.from) && ids.has(edge.to));
+  const inner = { nodes, edges };
+  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : inner;
+}
+
+function syncClusterBack() {
+  const back = document.getElementById("cluster-back");
+  back.hidden = clusterTrail.length === 0;
+  back.textContent = clusterTrail.length > 1 ? `← ${clusterTrail[clusterTrail.length - 2].key}` : "← All clusters";
 }
 
 function layoutInWorker(nodes, edges) {
   const compact = compactLayout;
   if (nodes.length < 180 || typeof Worker === "undefined") return Promise.resolve(layoutGraph(nodes, edges, compact));
   return new Promise((resolve) => {
-    const worker = new Worker(document.querySelector('script[src*="/static/layout.js"]').src);
+    const worker = new Worker(document.querySelector('script[src*="/static/diagram-layout.js"]').src);
     worker.onmessage = (event) => {
       worker.terminate();
       resolve(event.data);
@@ -961,9 +972,9 @@ async function renderGraph(data) {
     const group = renderNode(item);
     const activate = () => {
       if (item.node.cluster && data.clustered) {
-        openCluster = item.node.cluster;
-        document.getElementById("cluster-back").hidden = false;
-        renderGraph(graphForCluster(sourceGraph || lastGraph, openCluster));
+        clusterTrail.push({ view: data, key: item.node.cluster });
+        syncClusterBack();
+        renderGraph(graphForCluster(data, item.node.cluster));
         return;
       }
       selectedId = selectedId === item.node.id ? null : item.node.id;
@@ -1037,7 +1048,7 @@ function resetDiagram() {
   sourceGraph = null;
   lastLayout = null;
   pendingGraph = null;
-  openCluster = null;
+  clusterTrail = [];
   selectedId = null;
   graphMode = "auto";
   view = { x: 0, y: 0, scale: 1 };
@@ -1081,7 +1092,7 @@ async function draw(message) {
   warningsEl.hidden = true;
   mermaidSource.hidden = true;
   pendingGraph = null;
-  openCluster = null;
+  clusterTrail = [];
   document.getElementById("scale-choice").hidden = true;
   document.getElementById("cluster-back").hidden = true;
   showDetail(null, []);
@@ -1139,7 +1150,7 @@ async function draw(message) {
       face("listen");
     } else {
       sourceGraph = data;
-      const viewData = count > 250 && graphMode !== "full" ? clusteredGraph(data) : data;
+      const viewData = count > CLUSTER_LIMIT && graphMode !== "full" ? clusteredGraph(data) : data;
       setBusy("draw", `Laying out ${noun(count, "resource")}…`, "Placing cards on the canvas");
       await renderGraph(viewData);
       if (token !== drawToken) return;
@@ -1384,10 +1395,9 @@ document.getElementById("state-dismiss").addEventListener("click", () => {
   syncControls();
 });
 document.getElementById("cluster-back").addEventListener("click", async () => {
-  if (!sourceGraph) return;
-  openCluster = null;
-  document.getElementById("cluster-back").hidden = true;
-  await renderGraph(clusteredGraph(sourceGraph));
+  const previous = clusterTrail.pop();
+  syncClusterBack();
+  if (previous) await renderGraph(previous.view);
 });
 document.getElementById("group-by").addEventListener("change", () => {
   if (files.size && !busy && (lastGraph || pendingGraph)) draw();
