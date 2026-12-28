@@ -1,0 +1,14 @@
+{
+  "name": "infradiagram-face",
+  "private": true,
+  "description": "Builds the visi face used by the infradiagram page.",
+  "scripts": {
+    "build": "esbuild src/face.jsx --bundle --format=iife --outfile=../src/infragraph/static/face.js --minify"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "visi-react": "^0.3.0"
+  }
+}
