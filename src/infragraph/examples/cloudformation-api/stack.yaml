@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Small API stack for the InfraGraph sample.
+Resources:
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: api-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: api-data
+      Tags:
+        - Key: Name
+          Value: api
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ApiRole
+    Properties:
+      FunctionName: api
+      Role: !GetAtt ApiRole.Arn
+      Handler: index.handler
+      Runtime: python3.12
+      Environment:
+        Variables:
+          BUCKET: !Ref DataBucket
+      Code:
+        S3Bucket: !Ref DataBucket
+        S3Key: api.zip
+      Tags:
+        - Key: Name
+          Value: api

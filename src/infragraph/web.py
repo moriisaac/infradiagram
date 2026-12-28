@@ -35,7 +35,7 @@ class RenderIn(BaseModel):
 
 def _examples_dir() -> Path:
     here = Path(__file__).resolve()
-    for candidate in (here.parents[2] / "examples", Path.cwd() / "examples"):
+    for candidate in (here.parent / "examples", here.parents[2] / "examples", Path.cwd() / "examples"):
         if candidate.is_dir():
             return candidate
     raise HTTPException(status_code=500, detail="examples directory is missing")
