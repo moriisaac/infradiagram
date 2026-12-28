@@ -124,7 +124,7 @@ function syncControls() {
   const title = custom && repoConfig?.title ? repoConfig.title : custom ? `Custom (${formatCount(files.size)} file${files.size === 1 ? "" : "s"})` : diagramTitle;
   document.getElementById("diagram-title").textContent = title;
   const dot = document.getElementById("diagram-dot");
-  dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#10B981" : "";
+  dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#6f7f5a" : "";
   document.getElementById("change-source").hidden = files.size === 0 && ignoredPaths.length === 0;
   const toggle = document.getElementById("toggle-samples");
   if (!custom) samplesOpen = false;
@@ -1105,15 +1105,15 @@ function edgePath(from, to) {
 }
 
 const CATEGORY_COLORS = {
-  Network: "#3b82f6",
-  Compute: "#8b5cf6",
-  Config: "#10b981",
-  Scaling: "#f59e0b",
-  Security: "#ef4444",
-  Database: "#06b6d4",
-  Storage: "#14b8a6",
-  Messaging: "#ec4899",
-  Other: "#94a3b8",
+  Network: "#4a6f8a",
+  Compute: "#6b5b7b",
+  Config: "#6f7f5a",
+  Scaling: "#a07a3c",
+  Security: "#9a5a52",
+  Database: "#4f7f7a",
+  Storage: "#7d6e5d",
+  Messaging: "#8a6a78",
+  Other: "#a3a8ad",
 };
 
 function categoryColor(category) {

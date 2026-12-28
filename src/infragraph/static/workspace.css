@@ -82,8 +82,8 @@ html.dark {
   --soft: rgba(15, 23, 42, 0.5);
   --chip: #1e293b;
   --control: rgba(30, 41, 59, 0.8);
-  --accent: #38bdf8;
-  --ring: rgba(56, 189, 248, 0.2);
+  --accent: #9fb8d0;
+  --ring: rgba(159, 184, 208, 0.2);
   --warn: #fdba74;
   --tf-ink: #d8b4fe;
   --cfn-ink: #fdba74;
@@ -403,7 +403,7 @@ html.dark .file-row { background: rgba(15, 23, 42, 0.6); }
 .file-row .folder { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); font-size: 10px; }
 .file-row button { flex: none; display: grid; place-items: center; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); }
 .file-row button .icon { stroke-width: 2; }
-.file-row button:hover { color: #f43f5e; }
+.file-row button:hover { color: #a0504a; }
 
 .badge {
   flex: none;
@@ -567,14 +567,17 @@ html.dark .diagram .node:hover .card { stroke: #475569; }
 .diagram .node-name { font-family: var(--sans); font-size: 12px; font-weight: 600; fill: var(--text); }
 .diagram .node-mix { font-family: var(--mono); font-size: 10px; fill: var(--label); }
 .diagram .node rect.mix { stroke: none; }
+html.dark .diagram .kind-dot, html.dark .diagram .node rect.mix { filter: brightness(1.45); }
 .diagram .edge-count { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: var(--body); paint-order: stroke; stroke: var(--canvas); stroke-width: 4px; }
 .diagram .node-type { font-family: var(--mono); font-size: 10.5px; fill: var(--muted); }
-.edge, .arrow { --edge: #94a3b8; fill: none; stroke: var(--edge); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-:where(html.dark) .edge, :where(html.dark) .arrow { --edge: #64748b; }
-.edge.traffic, .arrow.traffic { --edge: #3b82f6; }
-.edge.scaling, .arrow.scaling { --edge: #f59e0b; }
-.edge.identity, .arrow.identity { --edge: #64748b; }
-:where(html.dark) .edge.identity, :where(html.dark) .arrow.identity { --edge: #94a3b8; }
+.edge, .arrow { --edge: #a3a8ad; fill: none; stroke: var(--edge); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+:where(html.dark) .edge, :where(html.dark) .arrow { --edge: #6b737c; }
+.edge.traffic, .arrow.traffic { --edge: #4a6f8a; }
+:where(html.dark) .edge.traffic, :where(html.dark) .arrow.traffic { --edge: #7fa3bd; }
+.edge.scaling, .arrow.scaling { --edge: #a07a3c; }
+:where(html.dark) .edge.scaling, :where(html.dark) .arrow.scaling { --edge: #c9a468; }
+.edge.identity, .arrow.identity { --edge: #7a8088; }
+:where(html.dark) .edge.identity, :where(html.dark) .arrow.identity { --edge: #9aa1a8; }
 .edge.scaling { stroke-dasharray: 6 4; }
 .edge.identity { stroke-dasharray: 1 4; stroke-width: 2; }
 .edge.reference { stroke-dasharray: 4 4; }
@@ -767,10 +770,10 @@ html.dark .toolbar .rule { background: #334155; }
   animation: slideUpFade 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 html.dark .status { background: #fff; color: #0f172a; }
-.status .ok { color: #34d399; stroke-width: 2.5; }
-html.dark .status .ok { color: #059669; }
+.status .ok { color: #a3b48f; stroke-width: 2.5; }
+html.dark .status .ok { color: #5d6e49; }
 .status.error .ok, .status.busy .ok { display: none; }
-.status.error { background: #9f1239; color: #fff; }
+.status.error { background: #8a4540; color: #fff; }
 @keyframes slideUpFade { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
 #mermaid-source { position: absolute; inset: 16px 16px 80px; margin: 0; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-family: var(--mono); font-size: 12px; z-index: 12; }
 

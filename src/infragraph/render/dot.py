@@ -2,7 +2,7 @@ from infragraph.model import Graph
 from infragraph.render.ids import IdMap, mermaid_id
 
 
-STATUS = {"added": "#16a34a", "modified": "#d97706", "removed": "#dc2626"}
+STATUS = {"added": "#4f7a52", "modified": "#a07a3c", "removed": "#a0504a"}
 
 
 def _dot(value: str) -> str:
