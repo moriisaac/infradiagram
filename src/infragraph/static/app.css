@@ -571,7 +571,7 @@ html.dark .diagram .group .box { fill: rgba(15, 23, 42, 0.4); stroke: #334155; }
 html.dark .diagram .group .tag { stroke: #334155; }
 .diagram .group text { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.05em; fill: var(--label); }
 html.dark .diagram .group text { fill: #cbd5e1; }
-.diagram.lod-low .node text, .diagram.lod-low .node .pill { display: none; }
+.diagram.lod-low .node-kind, .diagram.lod-low .node-type, .diagram.lod-low .pill-text { display: none; }
 .diagram.large .edge { animation: none; }
 .diagram.large .node .card { filter: none; }
 .diagram .node:focus { outline: none; }

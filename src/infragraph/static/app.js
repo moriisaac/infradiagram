@@ -559,7 +559,7 @@ function zoomBy(next, cx, cy) {
 function applyView(svg) {
   const world = svg.querySelector(".world");
   if (world) world.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.scale})`);
-  diagramEl.classList.toggle("lod-low", view.scale < 0.72 && Boolean(lastGraph && (lastGraph.nodes || []).length > 40));
+  diagramEl.classList.toggle("lod-low", view.scale < 0.45 && Boolean(lastGraph && (lastGraph.nodes || []).length > 250));
   cullViewport(svg);
   updateZoomReadout();
 }
