@@ -42,9 +42,18 @@ def _examples_dir() -> Path:
 
 
 SAMPLES = {
-    "terraform-web": "Terraform web app",
-    "cloudformation-api": "CloudFormation API stack",
-    "kustomize-shop": "Kustomize shop overlay",
+    "terraform-web": {
+        "label": "Terraform web app",
+        "detail": "A VPC, a subnet, a security group, a web instance, and an asset bucket.",
+    },
+    "cloudformation-api": {
+        "label": "CloudFormation API stack",
+        "detail": "An API, a function, and the table the function reads.",
+    },
+    "kustomize-shop": {
+        "label": "Kustomize shop overlay",
+        "detail": "A deployment, a service, a config map, and a secret.",
+    },
 }
 
 
@@ -61,7 +70,12 @@ def index() -> FileResponse:
 
 @app.get("/api/samples")
 def list_samples() -> dict:
-    return {"samples": [{"id": key, "label": label} for key, label in SAMPLES.items()]}
+    return {
+        "samples": [
+            {"id": key, "label": sample["label"], "detail": sample["detail"]}
+            for key, sample in SAMPLES.items()
+        ]
+    }
 
 
 @app.get("/api/samples/{sample_id}")
@@ -74,7 +88,7 @@ def get_sample(sample_id: str) -> dict:
     files = read_path(folder)
     return {
         "id": sample_id,
-        "label": SAMPLES[sample_id],
+        "label": SAMPLES[sample_id]["label"],
         "files": [{"path": path, "content": content} for path, content in files.items()],
     }
 

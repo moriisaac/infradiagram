@@ -15,6 +15,15 @@ let lastGraph = null;
 let view = { x: 0, y: 0, scale: 1 };
 let selectedId = null;
 let drag = null;
+let activeSample = null;
+
+function markSample(id) {
+  activeSample = id;
+  document.querySelectorAll("#samples .sample").forEach((button) => {
+    const on = button.dataset.sample === id;
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -51,6 +60,7 @@ function addFile(path, content) {
   const clean = path.replace(/\\/g, "/").split("/").filter((part) => part && part !== "." && part !== "..").join("/");
   if (!clean) return;
   files.set(clean, content);
+  markSample(null);
   renderFileList();
 }
 
@@ -71,11 +81,22 @@ async function loadSamples() {
   for (const sample of data.samples) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = sample.label;
+    button.className = "sample";
+    button.dataset.sample = sample.id;
+    button.setAttribute("aria-pressed", "false");
+    const name = document.createElement("span");
+    name.className = "sample-name";
+    name.textContent = sample.label;
+    const detail = document.createElement("span");
+    detail.className = "sample-detail";
+    detail.textContent = sample.detail || "";
+    button.append(name, detail);
     button.addEventListener("click", async () => {
       setStatus("Loading sample…", false);
       face("listen");
+      button.disabled = true;
       const sampleRes = await fetch(`/api/samples/${sample.id}`);
+      button.disabled = false;
       if (!sampleRes.ok) {
         setStatus("Could not load that sample.", true);
         return;
@@ -83,6 +104,7 @@ async function loadSamples() {
       const payload = await sampleRes.json();
       files.clear();
       for (const file of payload.files) addFile(file.path, file.content);
+      markSample(sample.id);
       await draw();
     });
     box.append(button);
@@ -426,6 +448,7 @@ document.getElementById("add-paste").addEventListener("click", () => {
 document.getElementById("draw").addEventListener("click", draw);
 document.getElementById("clear").addEventListener("click", () => {
   files.clear();
+  markSample(null);
   renderFileList();
   diagramEl.hidden = true;
   diagramEl.innerHTML = "";
