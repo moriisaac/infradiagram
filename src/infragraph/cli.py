@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import fnmatch
+from dataclasses import replace
 from pathlib import Path
 
 import typer
 
-from infragraph.config import Config, find_config, read_config
+from infragraph.config import MASK, Config, find_config, read_config, redact_graph
+from infragraph.diff import Diff, diff_graphs, focus
+from infragraph.gitref import checkout
+from infragraph.model import Graph
 from infragraph.project import ProjectError, build_graph, read_path
 from infragraph.render import render
+from infragraph.render.summary import to_diff_json, to_markdown
 from infragraph.style import load_style
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Draw diagrams from infrastructure code.")
@@ -92,6 +98,117 @@ def render_cmd(
 ) -> None:
     """Print a diagram as Mermaid, DOT, JSON, or SVG."""
     _run(path, fmt, group_by, style, output, config, no_config, direction)
+
+
+def _graph_or_empty(files: dict[str, str], config: Config, group_by: str | None) -> Graph:
+    try:
+        return build_graph(files, group_by=group_by, config=config)
+    except ProjectError:
+        return Graph(title=config.title)
+
+
+def _redact_diff(diff: Diff, config: Config) -> None:
+    if not config.redact_tags and not config.redact_patterns:
+        return
+    before = [n.id for n in diff.graph.nodes]
+    redact_graph(diff.graph, config)
+    ids = dict(zip(before, (n.id for n in diff.graph.nodes)))
+    labels = {n.id: n.label() for n in diff.graph.nodes}
+    sources = {n.id: n.source for n in diff.graph.nodes}
+
+    def mask(text: str | None) -> str | None:
+        if text is None:
+            return None
+        for pattern in config.redact_patterns:
+            text = pattern.sub(MASK, text)
+        return text
+
+    for node in diff.nodes:
+        node.id = ids[node.id]
+        node.label = labels[node.id]
+        node.source = sources[node.id]
+        for change in node.changes:
+            parts = change.path.split(".")
+            keys = [".".join(parts[i:]) for i in range(len(parts))]
+            secret = any(fnmatch.fnmatchcase(key, rule) for key in keys for rule in config.redact_tags)
+            change.path = mask(change.path) or ""
+            change.before = MASK if secret and change.before is not None else mask(change.before)
+            change.after = MASK if secret and change.after is not None else mask(change.after)
+    for edge in diff.edges:
+        edge.source, edge.target = ids[edge.source], ids[edge.target]
+
+
+@app.command("diff")
+def diff_cmd(
+    path: Path = PATH,
+    base: str | None = typer.Option(None, "--base", "-b", help="Git ref to compare against"),
+    against: Path | None = typer.Option(None, "--against", exists=True, help="Another file or directory to compare against"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Write the diff diagram to this file"),
+    fmt: str | None = typer.Option(None, "--format", "-f", help="markdown, json, svg, mermaid, or dot"),
+    summary: Path | None = typer.Option(None, "--summary", help="Also write a Markdown summary here"),
+    full: bool = typer.Option(False, "--full", help="Draw unchanged resources too"),
+    group_by: str | None = GROUP_BY,
+    direction: str | None = DIRECTION,
+    config: Path | None = CONFIG,
+    no_config: bool = NO_CONFIG,
+) -> None:
+    """Show what changed between two versions of your infrastructure."""
+    if bool(base) == bool(against):
+        typer.echo("pass either --base REF or --against PATH", err=True)
+        raise typer.Exit(code=1)
+    chosen = fmt or (SUFFIX_FORMATS.get(output.suffix.lower(), "markdown") if output else "markdown")
+    try:
+        found = None if no_config else config or find_config(path)
+        settings = read_config(found) if found else Config()
+        plain = replace(settings, redact_tags=[], redact_patterns=[])
+        head_files = read_path(path, settings)
+        if base:
+            with checkout(path, base) as old:
+                base_files = _read_base(old, path, settings)
+        else:
+            base_files = read_path(against, settings)
+        diff = diff_graphs(_graph_or_empty(base_files, plain, group_by), _graph_or_empty(head_files, plain, group_by))
+        _redact_diff(diff, settings)
+        diagram = diff.graph if full else focus(diff)
+        way = (direction or settings.direction).upper()
+        if chosen == "markdown":
+            text = to_markdown(diff, diagram, way)
+        elif chosen == "json":
+            text = to_diff_json(diff)
+        elif diagram.nodes:
+            text = render(diagram, chosen, way)
+        else:
+            text = ""
+        if summary:
+            summary.parent.mkdir(parents=True, exist_ok=True)
+            summary.write_text(to_markdown(diff, diagram, way), encoding="utf-8")
+    except (ProjectError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    if output:
+        if text:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(text, encoding="utf-8")
+        else:
+            typer.echo("No infrastructure changes.", err=True)
+    else:
+        typer.echo(text, nl=False)
+
+
+def _read_base(old: Path, current: Path, settings: Config) -> dict[str, str]:
+    if not old.exists():
+        return {}
+    if not settings.path:
+        return read_path(old, settings)
+    # Apply ignore rules relative to where the config file would sit in the base copy.
+    current, old = current.resolve(), old.resolve()
+    base_dir = settings.path.parent
+    if current.is_relative_to(base_dir):
+        depth = len(current.relative_to(base_dir).parts)
+        anchor = old.parents[depth - 1] if depth else old
+        return read_path(old, replace(settings, path=anchor / settings.path.name))
+    return read_path(old, replace(settings, path=None))
 
 
 @app.command("serve")

@@ -43,3 +43,40 @@ def test_focus_keeps_changes_and_neighbors():
     diff = diff_graphs(tf(BASE + extra), tf(HEAD + extra))
     ids = focus(diff).node_ids()
     assert "aws_subnet.a" in ids and "aws_sqs_queue.q" not in ids
+
+
+def test_cli_diff_against_a_git_ref(tmp_path):
+    import json
+    import subprocess
+
+    from typer.testing import CliRunner
+
+    from infragraph.cli import app
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    infra = tmp_path / "infra"
+    infra.mkdir()
+    (infra / "main.tf").write_text(BASE)
+    (tmp_path / ".infradiagram.yml").write_text("redact:\n  patterns: [ip]\n")
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    (infra / "main.tf").write_text(HEAD)
+
+    runner = CliRunner()
+    result = runner.invoke(app, ["diff", str(infra), "--base", "HEAD"])
+    assert result.exit_code == 0, result.output
+    assert "1 added, 1 modified, 1 removed" in result.stdout
+    assert "Adds `aws_instance.web`" in result.stdout
+    assert "10.1.0.0" not in result.stdout
+
+    svg, summary = tmp_path / "out" / "diff.svg", tmp_path / "out" / "summary.md"
+    assert runner.invoke(app, ["diff", str(infra), "-b", "HEAD", "-o", str(svg), "--summary", str(summary)]).exit_code == 0
+    assert "#16a34a" in svg.read_text() and "```mermaid" in summary.read_text()
+
+    data = json.loads(runner.invoke(app, ["diff", str(infra), "-b", "HEAD", "-f", "json"]).stdout)
+    assert len(data["nodes"]) == 3
+    assert runner.invoke(app, ["diff", str(infra)]).exit_code == 1
+    assert runner.invoke(app, ["diff", str(infra), "-b", "missing"]).exit_code == 1
