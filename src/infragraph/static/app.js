@@ -121,7 +121,7 @@ function layoutGraph(nodes, edges) {
   const colWidth = {};
   for (const key of ranks) {
     const longest = Math.max(...columns[key].map((node) => (node.label || node.id).length));
-    colWidth[key] = Math.min(320, Math.max(188, longest * 7.2 + 24));
+    colWidth[key] = Math.min(360, Math.max(200, longest * 7.6 + 28));
   }
 
   let x = 36;
@@ -167,7 +167,7 @@ function fitView(svg, width, height) {
   const box = diagramEl.getBoundingClientRect();
   const scale = Math.min((box.width - 24) / width, (box.height - 24) / height, 1.2);
   // Keep labels readable. A wide diagram can be panned instead of shrunk.
-  view.scale = Math.max(0.85, scale || 1);
+  view.scale = Math.max(1.15, scale || 1);
   view.x = 16;
   view.y = 16;
   applyView(svg);
