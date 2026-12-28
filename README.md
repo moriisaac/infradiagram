@@ -44,6 +44,16 @@ pip install -e ".[dev]"
 
 ## CLI
 
+`draw` reads files on your machine and writes a diagram. The format follows the output extension.
+
+```bash
+infradiagram draw ./infra -o arch.svg
+infradiagram draw ./infra -o arch.mmd --direction TB
+infradiagram draw ./infra -o arch.json --group-by folder
+```
+
+`render` prints Mermaid unless you choose another format.
+
 ```bash
 infradiagram render examples/terraform-web
 infradiagram render examples/cloudformation-api --format dot
@@ -66,6 +76,40 @@ group_by: folder
 ```bash
 infradiagram render examples/terraform-web --style style.yaml -o shop.mmd
 ```
+
+## Repository settings
+
+Commit a `.infradiagram.yml` at the root of your repository so everyone gets the same diagram. The CLI looks for it in the target folder and its parents, up to the repository root. The web UI uses it when the folder you load contains one.
+
+```yaml
+title: Payments platform
+ignore:
+  - tests
+  - infra/legacy
+  - "*.example.yaml"
+hide:
+  - ServiceAccount
+group_by: folder
+direction: LR
+redact:
+  tags:
+    - owner
+    - "*.internal/*"
+  patterns:
+    - ip
+    - account_id
+    - arn
+    - email
+    - "prod-[a-z0-9]+"
+```
+
+- `ignore` skips files or folders. Patterns are relative to the folder that holds `.infradiagram.yml`. A pattern without a slash matches any file or folder name.
+- `hide` removes resources of those types.
+- `group_by` takes the same values as `--group-by`.
+- `direction` is `LR`, `RL`, `TB`, or `BT`.
+- `redact.tags` masks the values of matching tags and labels. `redact.patterns` masks matches in names, sources, groups, and tag values. Use a built-in name (`ip`, `account_id`, `arn`, `email`) or a regular expression. When redaction is on, the web UI hides raw resource definitions.
+
+Command-line flags override the file. Use `--config path` to pick another file or `--no-config` to skip it.
 
 ## Web UI
 
