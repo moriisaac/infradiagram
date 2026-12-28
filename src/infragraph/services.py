@@ -14,6 +14,7 @@ ATTACHED = {
     "HorizontalPodAutoscaler", "ConfigMap", "Secret", "PersistentVolumeClaim", "PodDisruptionBudget",
     "NetworkPolicy", "ServiceMonitor", "PodMonitor", "TriggerAuthentication",
 }
+ENTRY = {"Gateway", "Ingress", "IngressRoute", "HTTPRoute", "GRPCRoute"}
 BOILERPLATE = {
     "ServiceAccount", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding", "ReferenceGrant",
     "Namespace", "LimitRange", "ResourceQuota", "CustomResourceDefinition", "PriorityClass",
@@ -133,6 +134,8 @@ def service_view(graph: Graph) -> Graph:
     for e in graph.edges:
         a, b = owner.get(e.source), owner.get(e.target)
         if a and b and a != b:
+            if nodes[e.target].type in ENTRY and a.startswith("service:"):
+                a, b = b, a
             view.add_edge(a, b, e.kind)
 
     services = {n.name: owner[n.id] for n in graph.nodes if n.provider == "kubernetes" and n.type == "Service" and n.id in owner}

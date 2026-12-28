@@ -1138,7 +1138,7 @@ function mixSummary(kinds) {
 
 function nodeSubtitle(node) {
   if (node.cluster) return noun(node.count, "resource");
-  if (node.members) return node.owner ? `${node.owner} · ${node.members.length}` : noun(node.members.length, "resource");
+  if (node.members) return node.owner ? `${node.owner} · ${noun(node.members.length, "resource")}` : noun(node.members.length, "resource");
   return node.type;
 }
 
