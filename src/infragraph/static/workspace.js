@@ -354,6 +354,7 @@ function resetFileFilters() {
 function clearConfig() {
   if (!repoConfig) return;
   repoConfig = null;
+  document.getElementById("view").value = "resources";
   const select = document.getElementById("group-by");
   select.querySelector("[data-config]")?.remove();
   select.value = "";
@@ -387,6 +388,7 @@ async function loadConfig(path, file) {
     .filter(Boolean)
     .map((rule) => ({ scoped: rule.includes("/"), test: globPattern(rule) }));
   repoConfig = { path, content, prefix: base, ignore, title: data.title };
+  document.getElementById("view").value = data.view || "resources";
   const select = document.getElementById("group-by");
   if (data.group_by) {
     if (!Array.from(select.options).some((option) => option.value === data.group_by)) {
@@ -559,7 +561,7 @@ const FALLBACK_SAMPLES = [
   { id: "kustomize-shop", label: "Kustomize shop overlay", detail: "A deployment, service, config map, and secret.", tech: "K8S" },
 ];
 
-const API_VERSION = 3;
+const API_VERSION = 4;
 const STALE = "The running server is older than this page. Stop infradiagram serve and start it again.";
 
 async function loadSamples() {
@@ -676,6 +678,7 @@ function fitView(svg, width, height) {
 
 function nodeTech(node) {
   if (node.tech) return node.tech;
+  if (node.provider === "service") return "SVC";
   if (node.provider === "kubernetes") return "K8S";
   if ((node.type || "").includes("::")) return "CFN";
   const source = node.source || "";
@@ -692,7 +695,7 @@ function escapeRegex(value) {
 }
 
 function definitionFor(node) {
-  if (redacted) return "";
+  if (redacted || node.provider === "service") return "";
   const text = drawnFiles.get(node.source) || "";
   if (!text) return "";
   const tech = nodeTech(node);
@@ -792,6 +795,13 @@ function showDetail(node, edges) {
   const grid = el("div", "detail-grid");
   grid.append(detailField("Type", node.type), detailField("Scope", node.scope || "default"));
   body.append(grid);
+  if (node.owner) body.append(detailField("Owner", node.owner));
+  if (node.members) {
+    const field = el("div");
+    field.append(el("span", "detail-key", `Includes ${noun(node.members.length, "resource")}`));
+    for (const member of node.members) field.append(el("span", "detail-val detail-copy", member));
+    body.append(field);
+  }
   const tags = Object.entries(node.tags || {});
   if (tags.length) body.append(detailField("Tags", tags.map(([key, value]) => `${key}=${value}`).join("  ")));
   const outgoing = edges.filter((edge) => edge.from === node.id).map((edge) => edge.to);
@@ -1126,6 +1136,12 @@ function mixSummary(kinds) {
   return clip(parts.join(" · "), 30);
 }
 
+function nodeSubtitle(node) {
+  if (node.cluster) return noun(node.count, "resource");
+  if (node.members) return node.owner ? `${node.owner} · ${node.members.length}` : noun(node.members.length, "resource");
+  return node.type;
+}
+
 function renderNode(item) {
   const { node, x, y, w, h } = item;
   const tech = nodeTech(node);
@@ -1143,7 +1159,7 @@ function renderNode(item) {
     svgText(`pill-text ${tone}`, x + 12 + pillW / 2, y + 24, tech, { "text-anchor": "middle" }),
     svgText("node-kind", x + w - 12, y + 24, kind, { "text-anchor": "end" }),
     svgText("node-name", x + 12, y + 49, clip(node.name || node.label, 22)),
-    svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, copies > 1 ? 19 : 24)),
+    svgText("node-type", x + 12, y + 67, clip(nodeSubtitle(node), copies > 1 ? 19 : 24)),
   );
   if (node.cluster) {
     tip.textContent = `${node.name}\n${node.kinds.slice(0, 8).map(([type, n]) => `${n} ${type}`).join("\n")}`;
@@ -1411,6 +1427,7 @@ async function draw(message) {
       body: JSON.stringify({
         files: Array.from(snapshot.entries()).map(([path, content]) => ({ path, content })),
         group_by: document.getElementById("group-by").value || (repoConfig ? "none" : null),
+        view: document.getElementById("view").value,
         config: repoConfig ? { path: repoConfig.path, content: repoConfig.content } : null,
       }),
     });
@@ -1658,6 +1675,7 @@ function clearSource() {
   markSample(null);
   diagramTitle = "Untitled diagram";
   document.getElementById("group-by").value = "";
+  document.getElementById("view").value = "resources";
   resetDiagram();
   renderFileList();
   hideStatus();
@@ -1707,9 +1725,11 @@ document.getElementById("cluster-back").addEventListener("click", async () => {
   syncClusterBack();
   if (previous) await renderGraph(previous.view);
 });
-document.getElementById("group-by").addEventListener("change", () => {
-  if (files.size && !busy && (lastGraph || pendingGraph)) draw();
-});
+for (const id of ["group-by", "view"]) {
+  document.getElementById(id).addEventListener("change", () => {
+    if (files.size && !busy && (lastGraph || pendingGraph)) draw();
+  });
+}
 
 document.querySelectorAll("[data-sample]").forEach((button) => {
   button.addEventListener("click", () => loadSample(button.dataset.sample));

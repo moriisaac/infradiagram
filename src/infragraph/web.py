@@ -9,12 +9,13 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from infragraph.config import Config, load_config
+from infragraph.config import VIEWS, Config, load_config
 from infragraph.grouping import category_for, scopes_for
 from infragraph.ingest import normalize_path, saw_git
 from infragraph.project import ProjectError, build_graph, normalize_files, read_path, select_files
 from infragraph.render import render
 from infragraph.render.json_out import to_dict
+from infragraph.services import owner_of, service_view
 from infragraph.style import Style, load_style
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -23,7 +24,7 @@ MAX_SCANNED_FILES = 30_000
 MAX_FILE_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 32_000_000
 
-API_VERSION = 3
+API_VERSION = 4
 ASSET = re.compile(r'"/static/([\w.-]+\.(?:css|js))"')
 
 app = FastAPI(title="infradiagram")
@@ -53,6 +54,7 @@ class RenderIn(BaseModel):
     group_by: str | None = None
     style: str | None = None
     config: FileIn | None = None
+    view: str | None = None
     format: str = "mermaid"
 
 
@@ -73,7 +75,7 @@ def _config(text: str) -> Config:
 def api_config(payload: ConfigIn, request: Request) -> dict:
     _check_site(request)
     config = _config(payload.content)
-    return {"title": config.title, "group_by": config.group_by, "direction": config.direction, "ignore": config.ignore}
+    return {"title": config.title, "group_by": config.group_by, "direction": config.direction, "ignore": config.ignore, "view": config.view}
 
 
 def _examples_dir() -> Path:
@@ -193,6 +195,11 @@ def api_render(payload: RenderIn, request: Request) -> dict:
             config.group_by = None
             payload.group_by = None
         graph = build_graph(files, style=style or Style(), group_by=payload.group_by or None, config=config)
+        lens = payload.view or config.view
+        if lens not in VIEWS:
+            raise ValueError("view must be resources or services")
+        if lens == "services":
+            graph = service_view(graph)
     except (ProjectError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     for path in oversized:
@@ -200,9 +207,11 @@ def api_render(payload: RenderIn, request: Request) -> dict:
 
     data = to_dict(graph)
     scopes = scopes_for(graph.nodes, files)
-    for node in data["nodes"]:
+    for node, source in zip(data["nodes"], graph.nodes):
         node["category"] = category_for(node["type"])
         node["scope"] = scopes[node["id"]]
+        if source.provider == "service":
+            node["owner"] = owner_of(source)
     data["api"] = API_VERSION
     data["direction"] = config.direction
     data["redacted"] = bool(config.redact_tags or config.redact_patterns)

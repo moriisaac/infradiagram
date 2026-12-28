@@ -452,6 +452,8 @@ html.dark .sample[aria-pressed="true"] { background: rgba(30, 41, 59, 0.7); }
 }
 html.dark .rail-foot { background: #0f172a; }
 .rail-foot label { margin-bottom: 4px; }
+.foot-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
+.foot-row select { width: 100%; text-overflow: ellipsis; }
 .select-wrap { position: relative; }
 select { appearance: none; padding: 8px 32px 8px 12px; font-size: 12px; line-height: 16px; font-weight: 500; cursor: pointer; }
 .select-wrap .icon { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #94a3b8; stroke-width: 2; pointer-events: none; }
