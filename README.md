@@ -89,6 +89,28 @@ infradiagram diff ./prod --against ./staging
 
 Added resources are green, modified ones amber, and removed ones red. The diagram shows the changed resources and their direct neighbors; pass `--full` to include everything. Secret values are never printed in the summary.
 
+## GitHub Action
+
+Add this workflow to comment on pull requests that change infrastructure. The comment explains the changes and includes a diagram, and the SVG is attached to the workflow run.
+
+```yaml
+name: infradiagram
+on:
+  pull_request:
+    paths: ["**.tf", "**.yaml", "**.yml", "**.json", "**.template"]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: moriisaac/infradiagram@main
+        with:
+          path: infra
+```
+
 ## Repository settings
 
 Commit a `.infradiagram.yml` at the root of your repository so everyone gets the same diagram. The CLI looks for it in the target folder and its parents, up to the repository root. The web UI uses it when the folder you load contains one.
