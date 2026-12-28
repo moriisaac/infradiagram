@@ -1,0 +1,73 @@
+name: infradiagram
+description: Comment on pull requests with a summary and diagram of infrastructure changes.
+author: Mori Isaac
+branding:
+  icon: share-2
+  color: blue
+
+inputs:
+  path:
+    description: File or folder that holds the infrastructure code.
+    default: .
+  base:
+    description: Git ref to compare against. Defaults to the pull request base.
+    default: ""
+  group-by:
+    description: folder, type, provider, scope, or tag:KEY.
+    default: ""
+  comment:
+    description: Post or update a pull request comment.
+    default: "true"
+  github-token:
+    description: Token used to comment on the pull request.
+    default: ${{ github.token }}
+
+outputs:
+  changed:
+    description: "true when infrastructure changed."
+    value: ${{ steps.diff.outputs.changed }}
+  summary:
+    description: Path to the Markdown summary.
+    value: ${{ steps.diff.outputs.summary }}
+  diagram:
+    description: Path to the SVG diff diagram, when there are changes.
+    value: ${{ steps.diff.outputs.diagram }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - name: Install infradiagram
+      shell: bash
+      run: python -m pip install --quiet "$GITHUB_ACTION_PATH"
+
+    - name: Compare infrastructure
+      id: diff
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        INPUT_GROUP_BY: ${{ inputs.group-by }}
+      run: bash "$GITHUB_ACTION_PATH/.github/actions/diff.sh"
+
+    - name: Upload diagram
+      if: steps.diff.outputs.changed == 'true'
+      uses: actions/upload-artifact@v7
+      with:
+        name: infradiagram-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ steps.diff.outputs.dir }}
+        overwrite: true
+
+    - name: Comment on pull request
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        INPUT_PATH: ${{ inputs.path }}
+        CHANGED: ${{ steps.diff.outputs.changed }}
+        SUMMARY: ${{ steps.diff.outputs.summary }}
+      run: bash "$GITHUB_ACTION_PATH/.github/actions/comment.sh"
