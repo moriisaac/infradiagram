@@ -750,19 +750,25 @@ function showDetail(node, edges) {
   detailEl.append(head, body);
 }
 
-function paintSelection(svg) {
-  if (!lastGraph || !svg) return;
-  const near = selectedId ? neighbors(selectedId, lastGraph.edges || []) : null;
+function focusNode(svg, focus) {
+  const near = focus ? neighbors(focus, lastGraph.edges || []) : null;
   svg.querySelectorAll(".node").forEach((nodeEl) => {
     const id = nodeEl.getAttribute("data-id");
     nodeEl.classList.toggle("selected", id === selectedId);
     nodeEl.classList.toggle("dim", Boolean(near) && !near.has(id));
   });
   svg.querySelectorAll(".edge").forEach((edgeEl) => {
-    const linked = edgeEl.getAttribute("data-from") === selectedId || edgeEl.getAttribute("data-to") === selectedId;
-    edgeEl.classList.toggle("active", Boolean(selectedId) && linked);
-    edgeEl.classList.toggle("dim", Boolean(selectedId) && !linked);
+    const linked = Boolean(focus) && (edgeEl.getAttribute("data-from") === focus || edgeEl.getAttribute("data-to") === focus);
+    edgeEl.classList.toggle("active", linked);
+    edgeEl.classList.toggle("dim", Boolean(focus) && !linked);
+    edgeEl.setAttribute("marker-end", `url(#arrow-${linked ? "active" : edgeEl.dataset.kind})`);
+    if (linked) edgeEl.parentNode.append(edgeEl);
   });
+}
+
+function paintSelection(svg) {
+  if (!lastGraph || !svg) return;
+  focusNode(svg, selectedId);
   const node = (lastGraph.nodes || []).find((item) => item.id === selectedId) || null;
   showDetail(node && node.type !== "cluster" ? node : null, lastGraph.edges || []);
   const selectedEl = selectedId ? svg.querySelector(`.node[data-id="${CSS.escape(selectedId)}"]`) : null;
@@ -1133,6 +1139,12 @@ async function renderGraph(data) {
     group.addEventListener("click", (event) => {
       event.stopPropagation();
       activate();
+    });
+    group.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse" && !selectedId && !drag) focusNode(svg, item.node.id);
+    });
+    group.addEventListener("pointerleave", () => {
+      if (!selectedId) focusNode(svg, null);
     });
     group.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;

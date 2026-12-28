@@ -549,7 +549,7 @@ html.dark .diagram .node .card { stroke: #334155; }
 .diagram .node:hover .card { stroke: #cbd5e1; }
 html.dark .diagram .node:hover .card { stroke: #475569; }
 .diagram .node.selected .card { stroke: var(--accent); stroke-width: 2; }
-.diagram .node.dim { opacity: 0.45; }
+.diagram .node.dim { opacity: 0.3; }
 .diagram .node, .diagram .edge { transition: opacity 0.15s; }
 .diagram .pill.tf { fill: var(--tf-bg); }
 .diagram .pill.cfn { fill: var(--cfn-bg); }
