@@ -771,6 +771,38 @@ function detailLinks(key, ids) {
   return field;
 }
 
+function relatedGraph(node, scope) {
+  const graph = sourceGraph || lastGraph;
+  const edges = graph.edges || [];
+  const links = new Map();
+  for (const edge of edges) {
+    const [from, to] = scope === "dependencies" ? [edge.from, edge.to] : [edge.to, edge.from];
+    if (!links.has(from)) links.set(from, []);
+    links.get(from).push(to);
+  }
+  const queue = (node.copies || [node]).map((copy) => copy.id);
+  const seen = new Set(queue);
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const next of links.get(queue[i]) || []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return {
+    nodes: (graph.nodes || []).filter((item) => seen.has(item.id)).map((item) => ({ ...item, group: null })),
+    edges: edges.filter((edge) => seen.has(edge.from) && seen.has(edge.to)),
+  };
+}
+
+async function showRelated(node, graph, label) {
+  clusterTrail.push({ view: lastGraph, key: `${label} of ${node.name}`, back: "← Back" });
+  syncClusterBack();
+  const view = graph.nodes.length > CLUSTER_LIMIT ? clusteredGraph(graph) : mergeRepeats(graph);
+  await renderGraph(view);
+  setStatus(`${label} of ${node.name}`, false);
+}
+
 function showDetail(node, edges) {
   canvasEl.classList.toggle("inspecting", Boolean(node));
   detailEl.innerHTML = "";
@@ -808,6 +840,22 @@ function showDetail(node, edges) {
   const incoming = edges.filter((edge) => edge.to === node.id).map((edge) => edge.from);
   if (outgoing.length) body.append(detailLinks("Uses", outgoing));
   if (incoming.length) body.append(detailLinks("Used by", incoming));
+  const reach = el("div", "detail-links");
+  for (const [scope, label] of [["dependencies", "Dependencies"], ["dependents", "Dependents"]]) {
+    const result = relatedGraph(node, scope);
+    const count = result.nodes.length - (node.copies || [node]).length;
+    if (count <= 0) continue;
+    const button = el("button", "", `${label} (${count.toLocaleString()})`);
+    button.type = "button";
+    button.title = scope === "dependencies" ? "Everything this resource relies on" : "Everything that relies on this resource";
+    button.addEventListener("click", () => showRelated(node, result, label));
+    reach.append(button);
+  }
+  if (reach.childElementCount) {
+    const field = el("div");
+    field.append(el("span", "detail-key", "Trace"), reach);
+    body.append(field);
+  }
   const code = definitionFor(node);
   if (code) {
     const field = el("div");
@@ -1049,7 +1097,9 @@ function graphForCluster(view, key) {
 function syncClusterBack() {
   const back = document.getElementById("cluster-back");
   back.hidden = clusterTrail.length === 0;
-  back.textContent = clusterTrail.length > 1 ? `← ${clusterTrail[clusterTrail.length - 2].key}` : "← All clusters";
+  const current = clusterTrail[clusterTrail.length - 1];
+  if (current?.back) back.textContent = current.back;
+  else back.textContent = clusterTrail.length > 1 ? `← ${clusterTrail[clusterTrail.length - 2].key}` : "← All clusters";
 }
 
 function layoutInWorker(nodes, edges) {
