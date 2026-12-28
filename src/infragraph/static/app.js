@@ -16,10 +16,16 @@ let view = { x: 0, y: 0, scale: 1 };
 let selectedId = null;
 let drag = null;
 
+function face(action) {
+  const api = window.infradiagramFace;
+  if (api && typeof api[action] === "function") api[action]();
+}
+
 function setStatus(text, isError) {
   statusEl.hidden = false;
   statusEl.textContent = text;
   statusEl.classList.toggle("error", Boolean(isError));
+  if (isError) face("fail");
 }
 
 function renderFileList() {
@@ -54,6 +60,7 @@ async function readInput(input, useRelative) {
     const path = useRelative && file.webkitRelativePath ? file.webkitRelativePath : file.name;
     addFile(path, await file.text());
   }
+  if (chosen.length) face("listen");
   input.value = "";
 }
 
@@ -67,6 +74,7 @@ async function loadSamples() {
     button.textContent = sample.label;
     button.addEventListener("click", async () => {
       setStatus("Loading sample…", false);
+      face("listen");
       const sampleRes = await fetch(`/api/samples/${sample.id}`);
       if (!sampleRes.ok) {
         setStatus("Could not load that sample.", true);
@@ -327,6 +335,7 @@ async function draw() {
     return;
   }
   setStatus("Reading files…", false);
+  face("work");
   diagramEl.hidden = true;
   warningsEl.hidden = true;
   exportActions.hidden = true;
@@ -366,6 +375,7 @@ async function draw() {
   try {
     renderGraph(data);
     statusEl.hidden = true;
+    face("ok");
   } catch (err) {
     setStatus("The resources were read, but the diagram could not be drawn.", true);
     mermaidSource.hidden = false;
@@ -410,6 +420,7 @@ document.getElementById("add-paste").addEventListener("click", () => {
     return;
   }
   addFile(name, content);
+  face("listen");
   setStatus("File added. Draw the diagram when the list looks right.", false);
 });
 document.getElementById("draw").addEventListener("click", draw);
@@ -426,6 +437,7 @@ document.getElementById("clear").addEventListener("click", () => {
   document.getElementById("resources-heading").hidden = true;
   mermaidSource.hidden = true;
   setStatus("Load a sample or add files to draw a diagram.", false);
+  face("idle");
 });
 document.getElementById("group-by").addEventListener("change", () => {
   if (files.size) draw();

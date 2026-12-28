@@ -61,6 +61,8 @@ infradiagram serve
 
 Open `http://127.0.0.1:43147`. Load a sample, upload files, or paste a manifest. The diagram can be panned and zoomed, and a resource can be clicked to see what it uses. Mermaid and DOT can still be copied or downloaded.
 
+The header face is [visi](https://github.com/joshkim456/visi). It listens while you add files, works while the diagram is drawn, and changes expression when the draw succeeds or fails. Rebuild it with `npm install --prefix face && npm run build --prefix face`.
+
 ## Tests
 
 ```bash
