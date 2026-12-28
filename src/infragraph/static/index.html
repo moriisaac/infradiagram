@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>infradiagram</title>
+  <title>infradiagram — Infrastructure Diagrams from Code</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230F172A'/><rect x='2' y='2' width='4' height='4' rx='1' fill='none' stroke='%23fff' stroke-width='1.2'/><rect x='10' y='2' width='4' height='4' rx='1' fill='none' stroke='%23fff' stroke-width='1.2'/><rect x='6' y='10' width='4' height='4' rx='1' fill='none' stroke='%23fff' stroke-width='1.2'/></svg>">
   <link rel="preload" href="/static/fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,37 +12,47 @@
 <body>
   <header class="top">
     <div class="brand">
-      <button type="button" id="menu-btn" class="icon-btn menu-btn" aria-label="Open source panel" aria-controls="sidebar" aria-expanded="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <button type="button" id="menu-btn" class="menu-btn" aria-label="Open source panel" aria-controls="sidebar" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
       </button>
-      <span class="logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="9" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h6M6 9v3a3 3 0 003 3h6a3 3 0 003-3V9"/></svg>
-      </span>
-      <h1>infradiagram</h1>
+      <a href="/" id="home" class="home" title="Start over">
+        <span class="logo" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="9" y="15" width="6" height="6" rx="1.5"/><path d="M9 6h6M6 9v3a3 3 0 003 3h6a3 3 0 003-3V9"/></svg>
+        </span>
+        <span class="wordmark"><span class="name">infradiagram</span><span class="version">v0.1</span></span>
+      </a>
     </div>
 
     <div class="diagram-name">
       <span id="diagram-dot" class="dot"></span>
       <span id="diagram-title">Untitled diagram</span>
-      <button type="button" id="change-source" class="text-btn" hidden>Change</button>
+      <button type="button" id="change-source" class="change-source" title="Change source" aria-label="Change source" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
     </div>
 
     <div class="top-actions">
       <div class="export">
-        <button type="button" id="export-btn" class="ghost" aria-haspopup="true" aria-expanded="false" disabled>Export</button>
+        <button type="button" id="export-btn" class="ghost export-btn" aria-haspopup="true" aria-expanded="false">
+          <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+          <span>Export</span>
+          <svg class="icon xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+        </button>
         <div id="export-menu" class="menu" hidden>
-          <button type="button" data-export="svg">SVG</button>
-          <button type="button" data-export="png">PNG</button>
-          <button type="button" data-export="json">JSON</button>
-          <button type="button" data-export="mermaid">Mermaid</button>
-          <button type="button" data-export="dot">DOT</button>
+          <button type="button" data-export="svg"><span>Vector Graphic</span><span class="fmt">SVG</span></button>
+          <button type="button" data-export="png"><span>Raster Image</span><span class="fmt">PNG</span></button>
+          <button type="button" data-export="json"><span>Graph Spec</span><span class="fmt">JSON</span></button>
+          <button type="button" data-export="mermaid"><span>Markdown Diagram</span><span class="fmt">MMD</span></button>
+          <button type="button" data-export="dot"><span>Graphviz</span><span class="fmt">DOT</span></button>
         </div>
       </div>
-      <button type="button" id="theme-toggle" class="icon-btn" aria-label="Switch to dark theme">
-        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3a8 8 0 108 11 7 7 0 01-8-11z"/></svg>
-        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg>
+      <button type="button" id="theme-toggle" class="icon-btn" title="Toggle light/dark mode" aria-label="Switch to dark theme">
+        <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"/></svg>
+        <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
       </button>
-      <button type="button" id="docs-btn" class="ghost">Docs</button>
+      <a class="icon-btn" href="https://github.com/moriisaac/infradiagram" target="_blank" rel="noopener noreferrer" title="GitHub &amp; Documentation" aria-label="GitHub">
+        <svg class="github" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+      </a>
     </div>
   </header>
 
@@ -53,30 +63,35 @@
       <div class="rail-scroll">
         <div class="tabs" role="tablist" aria-label="Input method">
           <button type="button" id="tab-upload" role="tab" aria-selected="true" aria-controls="panel-upload">Upload</button>
-          <button type="button" id="tab-paste" role="tab" aria-selected="false" aria-controls="panel-paste">Paste code</button>
+          <button type="button" id="tab-paste" role="tab" aria-selected="false" aria-controls="panel-paste">Paste Code</button>
         </div>
 
         <div id="panel-upload" role="tabpanel">
           <div id="dropzone" class="dropzone">
+            <span class="drop-icon" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"/></svg>
+            </span>
             <p class="drop-title">Drop <span>.tf</span>, <span>.yaml</span>, or a folder here</p>
-            <p class="drop-links">
+            <div class="drop-links">
               <button type="button" id="browse-files" class="text-btn">Browse files</button>
+              <span class="sep" aria-hidden="true">•</span>
               <button type="button" id="browse-folder" class="text-btn">Browse folder</button>
-            </p>
-            <input id="file-input" type="file" multiple>
+            </div>
+            <input id="file-input" type="file" multiple accept=".tf,.yaml,.yml,.json,.template">
             <input id="folder-input" type="file" webkitdirectory multiple>
           </div>
         </div>
 
-        <div id="panel-paste" role="tabpanel" hidden>
-          <label for="paste-name">File name</label>
-          <input id="paste-name" type="text" value="main.tf" autocomplete="off" spellcheck="false">
+        <div id="panel-paste" class="paste" role="tabpanel" hidden>
           <div class="paste-head">
             <label for="paste">Snippet</label>
             <span class="hint-chip">HCL / YAML / JSON</span>
           </div>
-          <textarea id="paste" rows="8" spellcheck="false" placeholder="resource &quot;aws_vpc&quot; &quot;main&quot; {&#10;  cidr_block = &quot;10.0.0.0/16&quot;&#10;}"></textarea>
-          <button type="button" id="add-paste" class="ghost wide">Add snippet</button>
+          <textarea id="paste" rows="5" spellcheck="false" placeholder="resource &quot;aws_s3_bucket&quot; &quot;assets&quot; {&#10;  bucket = &quot;prod-web-assets&quot;&#10;}"></textarea>
+          <button type="button" id="add-paste" class="ghost wide">
+            <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>
+            Add snippet
+          </button>
         </div>
 
         <section class="block" aria-labelledby="files-heading">
@@ -84,21 +99,25 @@
             <h2 id="files-heading">Loaded files</h2>
             <span id="file-count">0</span>
           </div>
-          <p id="file-empty" class="empty-files">No files added yet.</p>
-          <p id="scan-summary" class="scan-summary" hidden></p>
-          <p id="git-notice" class="git-notice" hidden>Repository folder detected. Git metadata is ignored.</p>
+          <div id="scan-box" class="scan-box" hidden>
+            <p id="scan-summary" class="scan-summary"></p>
+            <p id="git-notice" class="git-notice" hidden>Repository folder detected. Git metadata is ignored.</p>
+            <button type="button" id="toggle-ignored" class="text-btn" hidden>View skipped</button>
+          </div>
           <div id="file-tools" class="file-tools" hidden>
-            <input id="file-search" type="search" placeholder="Search files" autocomplete="off">
+            <input id="file-search" type="search" placeholder="Search files" aria-label="Search files" autocomplete="off">
             <div class="file-filters" role="group" aria-label="Filter files">
               <button type="button" data-filter="all" aria-pressed="true">All</button>
-              <button type="button" data-filter="tf" aria-pressed="false">Terraform</button>
-              <button type="button" data-filter="cfn" aria-pressed="false">CloudFormation</button>
-              <button type="button" data-filter="k8s" aria-pressed="false">Kustomize</button>
+              <button type="button" data-filter="tf" aria-pressed="false">TF</button>
+              <button type="button" data-filter="cfn" aria-pressed="false">CFN</button>
+              <button type="button" data-filter="k8s" aria-pressed="false">K8S</button>
             </div>
           </div>
-          <button type="button" id="toggle-ignored" class="text-btn" hidden>View skipped</button>
+          <p id="file-empty" class="empty-files">No files added yet.</p>
           <div id="file-list" class="file-list" hidden></div>
         </section>
+
+        <div class="divider"></div>
 
         <section class="block" aria-labelledby="samples-heading">
           <h2 id="samples-heading">Samples</h2>
@@ -107,13 +126,19 @@
       </div>
 
       <div class="rail-foot">
-        <label for="group-by">Group by</label>
-        <select id="group-by">
-          <option value="">None</option>
-          <option value="folder">Folder</option>
-          <option value="tag:Name">Tag Name</option>
-          <option value="tag:app">Tag app</option>
-        </select>
+        <div>
+          <label for="group-by">Group by</label>
+          <div class="select-wrap">
+            <select id="group-by">
+              <option value="">None</option>
+              <option value="type">Resource Type</option>
+              <option value="provider">Provider</option>
+              <option value="scope">Region / Namespace</option>
+              <option value="folder">Folder</option>
+            </select>
+            <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+          </div>
+        </div>
         <div class="actions">
           <button type="button" id="draw" disabled>Draw diagram</button>
           <button type="button" id="clear" class="ghost">Clear</button>
@@ -124,58 +149,80 @@
     <main id="canvas" class="canvas">
       <div id="face" class="face" aria-hidden="true"></div>
       <div id="empty-state" class="empty-state">
-        <svg class="preview" viewBox="0 0 340 120" aria-hidden="true">
-          <path d="M72 60 C 110 60, 110 30, 148 30"/>
-          <path d="M72 60 C 110 60, 110 90, 148 90"/>
-          <path d="M212 30 C 240 30, 240 60, 268 60"/>
-          <path d="M212 90 C 240 90, 240 60, 268 60"/>
-          <rect x="12" y="42" width="60" height="36" rx="8"/>
-          <rect x="148" y="12" width="64" height="36" rx="8"/>
-          <rect x="148" y="72" width="64" height="36" rx="8"/>
-          <rect x="268" y="42" width="60" height="36" rx="8"/>
-        </svg>
-        <h2>Visualize your infrastructure in seconds</h2>
-        <p>Drop Terraform, CloudFormation, or Kustomize files on the left, or start with a sample.</p>
-        <div class="quick-starts">
-          <button type="button" data-sample="terraform-web"><span class="swatch tf"></span>Try Terraform app</button>
-          <button type="button" data-sample="cloudformation-api"><span class="swatch cfn"></span>Try CloudFormation API</button>
-          <button type="button" data-sample="kustomize-shop"><span class="swatch k8s"></span>Try Kustomize overlay</button>
+        <div class="empty-inner">
+          <svg class="preview" viewBox="0 0 340 120" fill="none" aria-hidden="true">
+            <path class="dash" d="M72 60 C 110 60, 110 30, 148 30"/>
+            <path class="dash" d="M72 60 C 110 60, 110 90, 148 90"/>
+            <path d="M212 30 C 240 30, 240 60, 268 60"/>
+            <path d="M212 90 C 240 90, 240 60, 268 60"/>
+            <rect class="card" x="12" y="42" width="60" height="36" rx="8"/>
+            <rect class="bar" x="22" y="53" width="24" height="4" rx="2"/>
+            <rect class="bar soft" x="22" y="61" width="38" height="4" rx="2"/>
+            <rect class="card" x="148" y="12" width="64" height="36" rx="8"/>
+            <rect class="bar tf" x="158" y="23" width="28" height="4" rx="2"/>
+            <rect class="bar soft" x="158" y="31" width="42" height="4" rx="2"/>
+            <rect class="card" x="148" y="72" width="64" height="36" rx="8"/>
+            <rect class="bar k8s" x="158" y="83" width="28" height="4" rx="2"/>
+            <rect class="bar soft" x="158" y="91" width="36" height="4" rx="2"/>
+            <rect class="card" x="268" y="42" width="60" height="36" rx="8"/>
+            <rect class="bar cfn" x="278" y="53" width="24" height="4" rx="2"/>
+            <rect class="bar soft" x="278" y="61" width="38" height="4" rx="2"/>
+          </svg>
+          <h1>Visualize your infrastructure in seconds</h1>
+          <p>Drop Terraform, CloudFormation, or Kustomize files on the left—or start with a sample.</p>
+          <div class="quick-starts">
+            <button type="button" class="tf" data-sample="terraform-web"><span class="swatch tf"></span>Try Terraform app</button>
+            <button type="button" class="cfn" data-sample="cloudformation-api"><span class="swatch cfn"></span>Try CloudFormation API</button>
+            <button type="button" class="k8s" data-sample="kustomize-shop"><span class="swatch k8s"></span>Try Kustomize overlay</button>
+          </div>
         </div>
       </div>
 
+      <div id="diagram" class="diagram" hidden></div>
+
       <div id="scale-choice" class="scale-choice" hidden>
         <p id="scale-copy"></p>
-        <button type="button" id="draw-clustered">Clustered overview</button>
-        <button type="button" id="draw-full" class="ghost">Full graph</button>
+        <div class="actions">
+          <button type="button" id="draw-clustered" class="primary">Clustered overview</button>
+          <button type="button" id="draw-full" class="ghost">Full graph</button>
+        </div>
       </div>
-      <button type="button" id="cluster-back" class="cluster-back" hidden>All clusters</button>
-      <p id="status" class="status" hidden></p>
-      <div id="diagram" class="diagram" hidden></div>
-      <aside id="detail" class="detail" hidden></aside>
+      <button type="button" id="cluster-back" class="ghost cluster-back" hidden>← All clusters</button>
+
+      <aside id="detail" class="detail" aria-label="Resource details" hidden></aside>
       <div id="warnings" class="warnings" hidden></div>
 
-      <div id="toolbar" class="toolbar" hidden>
-        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <div id="toolbar" class="toolbar" role="toolbar" aria-label="Canvas controls">
+        <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">
+          <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12h-15"/></svg>
+        </button>
         <span id="zoom-readout">100%</span>
-        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-        <button type="button" id="zoom-fit">Fit</button>
-        <button type="button" id="relayout">Layout</button>
-        <button type="button" id="grid-toggle" aria-pressed="true">Grid</button>
-        <button type="button" id="map-toggle" aria-pressed="false">Map</button>
+        <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in">
+          <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>
+        </button>
+        <span class="rule" aria-hidden="true"></span>
+        <button type="button" id="zoom-fit" title="Fit to screen" aria-label="Fit to screen">
+          <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"/></svg>
+        </button>
+        <button type="button" id="relayout" title="Toggle compact/expanded layout" aria-label="Toggle compact layout" aria-pressed="false">
+          <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+        </button>
+        <button type="button" id="grid-toggle" title="Toggle dot grid" aria-label="Toggle grid" aria-pressed="true">
+          <svg class="icon sm dots" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/>
+            <circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/>
+            <circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/>
+          </svg>
+        </button>
       </div>
-      <div id="minimap" class="minimap" hidden></div>
+
+      <div id="status" class="status" role="status" hidden>
+        <svg class="icon sm ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.75l6 6 9-13.5"/></svg>
+        <span id="status-text"></span>
+      </div>
       <pre id="mermaid-source" hidden></pre>
     </main>
   </div>
-
-  <dialog id="docs" class="docs">
-    <form method="dialog">
-      <h2>How infradiagram reads a project</h2>
-      <p>Add Terraform, CloudFormation, or Kustomize files. Draw reads the resources and the references between them. It does not run Terraform or <span>kustomize build</span>.</p>
-      <p>A reference becomes a line only when the target resource is in the same input. Click a resource to see what it uses.</p>
-      <button type="submit" class="ghost">Close</button>
-    </form>
-  </dialog>
 
   <script src="/static/face.js"></script>
   <script src="/static/layout.js"></script>

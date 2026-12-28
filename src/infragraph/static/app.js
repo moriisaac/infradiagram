@@ -7,13 +7,11 @@ const fileEmptyEl = document.getElementById("file-empty");
 const fileCountEl = document.getElementById("file-count");
 const mermaidSource = document.getElementById("mermaid-source");
 const detailEl = document.getElementById("detail");
-const toolbar = document.getElementById("toolbar");
 const emptyState = document.getElementById("empty-state");
 const exportBtn = document.getElementById("export-btn");
 const exportMenu = document.getElementById("export-menu");
 const drawBtn = document.getElementById("draw");
 const canvasEl = document.getElementById("canvas");
-const minimapEl = document.getElementById("minimap");
 const sidebar = document.getElementById("sidebar");
 const backdrop = document.getElementById("backdrop");
 
@@ -37,12 +35,18 @@ let visibleRows = [];
 let graphMode = "auto";
 let openCluster = null;
 let pendingGraph = null;
+let compactLayout = false;
+let statusTimer = null;
+let drawnFiles = new Map();
+const sampleTech = {};
+const TECH_COLORS = { TF: "#7B42BC", CFN: "#E2761B", K8S: "#326CE5" };
+const CLOSE_ICON = '<svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>';
 
 const SKIP_DIRS = new Set([".git", ".github", ".terraform", ".venv", "venv", "node_modules", "vendor", "__pycache__", "dist", "build", ".idea", ".vscode"]);
 const SKIP_NAMES = new Set([".ds_store", "thumbs.db", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "cargo.lock", "composer.lock"]);
 const SKIP_SUFFIXES = [".lock", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".zip", ".gz", ".tgz", ".tar", ".bz2", ".7z", ".rar", ".woff", ".woff2", ".ttf", ".pdf", ".wasm", ".jar", ".exe", ".bin", ".pyc"];
 const KEEP_SUFFIXES = [".tf", ".yaml", ".yml", ".json", ".template"];
-const ROW_HEIGHT = 46;
+const ROW_HEIGHT = 36;
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -54,22 +58,30 @@ function faceLookAt(element) {
   if (api && typeof api.lookAt === "function") api.lookAt(element || null);
 }
 
-function setStatus(text, isError) {
+function setStatus(text, isError, busy) {
+  clearTimeout(statusTimer);
   statusEl.hidden = false;
-  statusEl.textContent = text;
+  document.getElementById("status-text").textContent = text;
   statusEl.classList.toggle("error", Boolean(isError));
+  statusEl.classList.toggle("busy", Boolean(busy));
   if (isError) face("fail");
+  if (!busy) statusTimer = setTimeout(hideStatus, isError ? 5000 : 2400);
+}
+
+function hideStatus() {
+  clearTimeout(statusTimer);
+  statusEl.hidden = true;
 }
 
 function techFor(path, content) {
   const lower = path.toLowerCase();
-  if (lower.endsWith(".tf") || lower.endsWith(".tfvars") || lower.endsWith(".hcl")) return "TF";
+  if (lower.endsWith(".tf") || lower.endsWith(".tf.json")) return "TF";
+  if (lower.endsWith(".template")) return "CFN";
   if ((content || "").includes("AWSTemplateFormatVersion") || lower.includes("cloudformation")) return "CFN";
   if (lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".json")) {
-    if ((content || "").includes("AWSTemplateFormatVersion") || (content || "").includes("Resources:")) return "CFN";
-    return "K8S";
+    if (/"?Resources"?\s*:/.test(content || "") && (content || "").includes("AWS::")) return "CFN";
   }
-  return "TF";
+  return "K8S";
 }
 
 function badgeClass(tech) {
@@ -90,12 +102,12 @@ function noun(count, word) {
 function syncControls() {
   fileCountEl.textContent = formatCount(files.size);
   drawBtn.disabled = files.size === 0;
-  const ready = Boolean(lastGraph);
-  exportBtn.disabled = !ready;
-  toolbar.hidden = !ready;
-  emptyState.hidden = ready || Boolean(pendingGraph);
-  const count = files.size ? ` · ${formatCount(files.size)} file${files.size === 1 ? "" : "s"}` : "";
-  document.getElementById("diagram-title").textContent = `${diagramTitle}${count}`;
+  emptyState.hidden = Boolean(lastGraph) || Boolean(pendingGraph);
+  const custom = !activeSample && files.size > 0;
+  const title = custom ? `Custom (${formatCount(files.size)} file${files.size === 1 ? "" : "s"})` : diagramTitle;
+  document.getElementById("diagram-title").textContent = title;
+  const dot = document.getElementById("diagram-dot");
+  dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#10B981" : "";
   document.getElementById("change-source").hidden = files.size === 0 && ignoredPaths.length === 0;
 }
 
@@ -165,6 +177,7 @@ function paintFileWindow() {
   slice.forEach((row, offset) => {
     const item = document.createElement("div");
     item.className = "file-row";
+    item.title = row.path;
     item.style.top = `${(start + offset) * ROW_HEIGHT}px`;
     const copy = document.createElement("span");
     copy.className = "file-copy";
@@ -174,7 +187,7 @@ function paintFileWindow() {
     name.title = row.path;
     const folder = document.createElement("span");
     folder.className = "folder";
-    const folderText = row.ignored ? "Skipped" : shortFolder(row.path);
+    const folderText = row.ignored ? "" : shortFolder(row.path);
     folder.textContent = folderText;
     folder.hidden = !folderText;
     copy.append(name, folder);
@@ -187,11 +200,12 @@ function paintFileWindow() {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.setAttribute("aria-label", `Remove ${row.path}`);
-      remove.textContent = "×";
+      remove.innerHTML = CLOSE_ICON;
       remove.addEventListener("click", () => {
         files.delete(row.path);
         if (activeSample) markSample(null);
         diagramTitle = files.size ? "Custom diagram" : "Untitled diagram";
+        if (!files.size) resetDiagram();
         renderFileList();
       });
       item.append(badge, copy, remove);
@@ -207,12 +221,12 @@ function renderFileList() {
   const tools = document.getElementById("file-tools");
   const gitNotice = document.getElementById("git-notice");
   const ignoredToggle = document.getElementById("toggle-ignored");
-  summary.hidden = scannedCount === 0;
+  document.getElementById("scan-box").hidden = ignoredPaths.length === 0;
   if (scannedCount) {
-    summary.textContent = `${noun(scannedCount, "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
+    summary.textContent = `${noun(Math.max(scannedCount, files.size + ignoredPaths.length), "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
   }
   gitNotice.hidden = !sawGit;
-  tools.hidden = files.size < 6;
+  tools.hidden = files.size < 6 && !fileQuery && fileFilter === "all";
   ignoredToggle.hidden = ignoredPaths.length === 0;
   ignoredToggle.textContent = showIgnored ? "Show infrastructure files" : "View skipped";
   visibleRows = rowsForView();
@@ -235,6 +249,34 @@ function addFile(path, content) {
   files.set(clean, content);
 }
 
+function startCustom() {
+  if (activeSample) {
+    files.clear();
+    resetScan();
+    resetFileFilters();
+    markSample(null);
+  }
+  showIgnored = false;
+}
+
+function reportAdded() {
+  if (!files.size) {
+    setStatus("No infrastructure files found. Use .tf, .yaml, .yml, or .json files.", true);
+    return;
+  }
+  const skipped = ignoredPaths.length ? ` · ${ignoredPaths.length.toLocaleString()} skipped` : "";
+  setStatus(`${noun(files.size, "infrastructure file")} ready${skipped}`, false);
+}
+
+function resetFileFilters() {
+  fileQuery = "";
+  fileFilter = "all";
+  document.getElementById("file-search").value = "";
+  document.querySelectorAll("[data-filter]").forEach((item) => {
+    item.setAttribute("aria-pressed", item.dataset.filter === "all" ? "true" : "false");
+  });
+}
+
 function resetScan() {
   ignoredPaths = [];
   scannedCount = 0;
@@ -244,7 +286,8 @@ function resetScan() {
 
 async function readChosen(fileList, useRelative) {
   const chosen = Array.from(fileList || []);
-  resetScan();
+  if (!chosen.length) return;
+  startCustom();
   for (const file of chosen) {
     const path = useRelative && file.webkitRelativePath ? file.webkitRelativePath : file.name;
     const reason = skipReason(path);
@@ -262,7 +305,7 @@ async function readChosen(fileList, useRelative) {
     diagramTitle = "Custom diagram";
     renderFileList();
     face("listen");
-    setStatus(`${noun(files.size, "infrastructure file")} ready. ${ignoredPaths.length} ignored.`, false);
+    reportAdded();
   }
 }
 
@@ -317,41 +360,40 @@ async function readDrop(dataTransfer) {
   const items = Array.from(dataTransfer.items || []);
   const entries = items.map((item) => item.webkitGetAsEntry && item.webkitGetAsEntry()).filter(Boolean);
   if (entries.length) {
-    resetScan();
+    startCustom();
     for (const entry of entries) await readEntry(entry, "");
     markSample(null);
     diagramTitle = "Custom diagram";
     renderFileList();
     face("listen");
-    setStatus(`${noun(files.size, "infrastructure file")} ready. ${ignoredPaths.length} ignored.`, false);
+    reportAdded();
     return;
   }
   await readChosen(dataTransfer.files, false);
 }
 
 async function loadSample(id) {
-  setStatus("Loading sample…", false);
+  setStatus("Loading sample…", false, true);
   face("listen");
-  const sampleRes = await fetch(`/api/samples/${id}`);
-  if (!sampleRes.ok) {
+  const sampleRes = await fetch(`/api/samples/${id}`).catch(() => null);
+  if (!sampleRes || !sampleRes.ok) {
     setStatus("Could not load that sample.", true);
     return;
   }
   const payload = await sampleRes.json();
   files.clear();
-  ignoredPaths = [];
-  scannedCount = 0;
-  sawGit = false;
-  showIgnored = false;
+  resetScan();
+  resetFileFilters();
+  graphMode = "auto";
   for (const file of payload.files) {
     noteScan(file.path, false);
     addFile(file.path, file.content);
   }
-  renderFileList();
   markSample(id);
   diagramTitle = payload.label || "Sample";
+  renderFileList();
   closeSidebar();
-  await draw();
+  await draw(`Loaded "${payload.label || "sample"}"`);
 }
 
 async function loadSamples() {
@@ -373,7 +415,11 @@ async function loadSamples() {
     const detail = document.createElement("span");
     detail.className = "sample-detail";
     detail.textContent = sample.detail || "";
-    button.append(name, badge, detail);
+    const head = document.createElement("span");
+    head.className = "sample-head";
+    head.append(name, badge);
+    button.append(head, detail);
+    sampleTech[sample.id] = sample.tech;
     button.title = sample.detail || sample.label;
     button.addEventListener("click", () => loadSample(sample.id));
     box.append(button);
@@ -399,13 +445,25 @@ function updateZoomReadout() {
   document.getElementById("zoom-readout").textContent = `${Math.round(view.scale * 100)}%`;
 }
 
+function zoomBy(next, cx, cy) {
+  const box = canvasEl.getBoundingClientRect();
+  const px = cx ?? box.width / 2;
+  const py = cy ?? box.height / 2;
+  const scale = Math.min(2.4, Math.max(0.3, next));
+  view.x = px - ((px - view.x) / view.scale) * scale;
+  view.y = py - ((py - view.y) / view.scale) * scale;
+  view.scale = scale;
+  const svg = diagramEl.querySelector("svg");
+  if (svg) applyView(svg);
+  else updateZoomReadout();
+}
+
 function applyView(svg) {
   const world = svg.querySelector(".world");
   if (world) world.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.scale})`);
-  diagramEl.classList.toggle("lod-low", view.scale < 0.72 && (lastGraph && (lastGraph.nodes || []).length > 40));
+  diagramEl.classList.toggle("lod-low", view.scale < 0.72 && Boolean(lastGraph && (lastGraph.nodes || []).length > 40));
   cullViewport(svg);
   updateZoomReadout();
-  if (!minimapEl.hidden) paintMinimap();
 }
 
 function cullViewport(svg) {
@@ -413,95 +471,184 @@ function cullViewport(svg) {
   const box = diagramEl.getBoundingClientRect();
   const pad = 80;
   svg.querySelectorAll(".node, .edge").forEach((el) => {
-    let x;
-    let y;
-    if (el.classList.contains("node")) {
-      const item = lastLayout.placed[el.getAttribute("data-id")];
-      if (!item) return;
-      x = view.x + item.x * view.scale;
-      y = view.y + item.y * view.scale;
-    } else {
-      const from = lastLayout.placed[el.getAttribute("data-from")];
-      if (!from) return;
-      x = view.x + from.x * view.scale;
-      y = view.y + from.y * view.scale;
-    }
-    const hidden = x < -pad || y < -pad || x > box.width + pad || y > box.height + pad;
+    const isNode = el.classList.contains("node");
+    const from = lastLayout.placed[el.getAttribute(isNode ? "data-id" : "data-from")];
+    const to = isNode ? from : lastLayout.placed[el.getAttribute("data-to")];
+    if (!from || !to) return;
+    const left = view.x + Math.min(from.x, to.x) * view.scale;
+    const right = view.x + Math.max(from.x + from.w, to.x + to.w) * view.scale;
+    const top = view.y + Math.min(from.y, to.y) * view.scale;
+    const bottom = view.y + Math.max(from.y + from.h, to.y + to.h) * view.scale;
+    const hidden = right < -pad || bottom < -pad || left > box.width + pad || top > box.height + pad;
     el.style.display = hidden ? "none" : "";
   });
 }
 
 function fitView(svg, width, height) {
   const box = diagramEl.getBoundingClientRect();
-  const scale = Math.min((box.width - 48) / width, (box.height - 96) / height, 1.2);
-  // Keep labels readable. A wide diagram can be panned instead of shrunk.
-  view.scale = Math.max(1, Math.min(1.35, scale || 1));
-  view.x = 24;
-  view.y = 24;
+  const usableH = box.height - 96;
+  const scale = Math.min((box.width - 64) / width, (usableH - 48) / height, 1);
+  // Keep labels readable on small screens. A wide diagram can be panned.
+  const floor = box.width < 640 ? 0.8 : 0.6;
+  view.scale = Math.max(floor, scale || 1);
+  const w = width * view.scale;
+  const h = height * view.scale;
+  view.x = w < box.width - 48 ? (box.width - w) / 2 : 24;
+  view.y = h < usableH - 24 ? (usableH - h) / 2 + 8 : 24;
   applyView(svg);
 }
 
-function showDetail(node, edges) {
-  if (!node) {
-    detailEl.hidden = true;
-    detailEl.innerHTML = "";
-    return;
+function nodeTech(node) {
+  if (node.tech) return node.tech;
+  if (node.provider === "kubernetes") return "K8S";
+  if ((node.type || "").includes("::")) return "CFN";
+  const source = node.source || "";
+  return techFor(source, drawnFiles.get(source));
+}
+
+function clip(text, max) {
+  const value = String(text || "");
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function definitionFor(node) {
+  const text = drawnFiles.get(node.source) || "";
+  if (!text) return "";
+  const tech = nodeTech(node);
+  if (tech === "TF") {
+    const name = `"${escapeRegex(node.name)}"`;
+    const head = node.type === "module"
+      ? `module\\s+${name}`
+      : node.type.startsWith("data.")
+        ? `data\\s+"${escapeRegex(node.type.slice(5))}"\\s+${name}`
+        : `resource\\s+"${escapeRegex(node.type)}"\\s+${name}`;
+    const pattern = new RegExp(`${head}\\s*\\{`);
+    const match = pattern.exec(text);
+    if (match) {
+      let depth = 0;
+      for (let i = match.index + match[0].length - 1; i < text.length; i += 1) {
+        if (text[i] === "{") depth += 1;
+        if (text[i] === "}") depth -= 1;
+        if (depth === 0) return text.slice(match.index, i + 1);
+      }
+    }
   }
+  if (tech === "CFN") {
+    const lines = text.split("\n");
+    const start = lines.findIndex((line) => new RegExp(`^\\s*"?${escapeRegex(node.name)}"?\\s*:`).test(line));
+    if (start >= 0) {
+      const indent = lines[start].search(/\S/);
+      let end = start + 1;
+      while (end < lines.length && (!lines[end].trim() || lines[end].search(/\S/) > indent)) end += 1;
+      return lines.slice(start, end).map((line) => line.slice(indent)).join("\n").trim();
+    }
+  }
+  if (tech === "K8S") {
+    const docs = text.split(/^---\s*$/m);
+    const kind = new RegExp(`^kind:\\s*["']?${escapeRegex(node.type)}["']?\\s*$`, "m");
+    const same = docs.filter((item) => kind.test(item));
+    const doc = same.find((item) => item.includes(node.name)) || same[0];
+    if (doc) return doc.trim();
+  }
+  return text.trim().slice(0, 4000);
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function detailField(key, value) {
+  const field = el("div");
+  const val = el("span", "detail-val", value);
+  val.title = value;
+  field.append(el("span", "detail-key", key), val);
+  return field;
+}
+
+function detailLinks(key, ids) {
+  const field = el("div");
+  field.append(el("span", "detail-key", key));
+  const links = el("div", "detail-links");
+  for (const id of new Set(ids)) {
+    const target = (lastGraph.nodes || []).find((item) => item.id === id);
+    const button = el("button", "", target ? target.name : id);
+    if (target) button.title = target.label;
+    button.type = "button";
+    button.addEventListener("click", () => {
+      selectedId = id;
+      paintSelection(diagramEl.querySelector("svg"));
+    });
+    links.append(button);
+  }
+  field.append(links);
+  return field;
+}
+
+function showDetail(node, edges) {
+  canvasEl.classList.toggle("inspecting", Boolean(node));
+  detailEl.innerHTML = "";
+  detailEl.hidden = !node;
+  if (!node) return;
+  const head = el("div", "detail-head");
+  const title = el("div", "detail-title");
+  const name = el("strong", "", node.name);
+  name.title = node.label;
+  title.append(el("span", `swatch ${badgeClass(nodeTech(node))}`), name);
+  const close = el("button");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close inspector");
+  close.innerHTML = CLOSE_ICON;
+  close.addEventListener("click", () => {
+    selectedId = null;
+    paintSelection(diagramEl.querySelector("svg"));
+  });
+  head.append(title, close);
+
+  const body = el("div", "detail-body");
+  const grid = el("div", "detail-grid");
+  grid.append(detailField("Type", node.type), detailField("Scope", node.scope || "default"));
+  body.append(grid);
+  const tags = Object.entries(node.tags || {});
+  if (tags.length) body.append(detailField("Tags", tags.map(([key, value]) => `${key}=${value}`).join("  ")));
   const outgoing = edges.filter((edge) => edge.from === node.id).map((edge) => edge.to);
   const incoming = edges.filter((edge) => edge.to === node.id).map((edge) => edge.from);
-  detailEl.hidden = false;
-  detailEl.innerHTML = "";
-  const title = document.createElement("strong");
-  title.textContent = node.label;
-  const meta = document.createElement("p");
-  meta.textContent = `${node.type} in ${node.source}`;
-  detailEl.append(title, meta);
-  const tags = Object.entries(node.tags || {});
-  if (tags.length) {
-    const tagLine = document.createElement("p");
-    tagLine.textContent = tags.map(([key, value]) => `${key}=${value}`).join("  ");
-    detailEl.append(tagLine);
+  if (outgoing.length) body.append(detailLinks("Uses", outgoing));
+  if (incoming.length) body.append(detailLinks("Used by", incoming));
+  const code = definitionFor(node);
+  if (code) {
+    const field = el("div");
+    const key = el("span", "detail-key", "Definition");
+    field.append(key, el("pre", "", code));
+    body.append(field);
   }
-  const links = document.createElement("p");
-  links.textContent = `Uses: ${outgoing.join(", ") || "none"}. Used by: ${incoming.join(", ") || "none"}.`;
-  detailEl.append(links);
+  body.append(detailField("Source", node.source));
+  detailEl.append(head, body);
 }
 
 function paintSelection(svg) {
-  if (!lastGraph) return;
-  const near = selectedId ? neighbors(selectedId, lastGraph.edges) : null;
+  if (!lastGraph || !svg) return;
+  const near = selectedId ? neighbors(selectedId, lastGraph.edges || []) : null;
   svg.querySelectorAll(".node").forEach((nodeEl) => {
     const id = nodeEl.getAttribute("data-id");
     nodeEl.classList.toggle("selected", id === selectedId);
     nodeEl.classList.toggle("dim", Boolean(near) && !near.has(id));
   });
   svg.querySelectorAll(".edge").forEach((edgeEl) => {
-    const from = edgeEl.getAttribute("data-from");
-    const to = edgeEl.getAttribute("data-to");
-    const active = !selectedId || from === selectedId || to === selectedId;
-    edgeEl.classList.toggle("dim", !active);
+    const linked = edgeEl.getAttribute("data-from") === selectedId || edgeEl.getAttribute("data-to") === selectedId;
+    edgeEl.classList.toggle("active", Boolean(selectedId) && linked);
+    edgeEl.classList.toggle("dim", Boolean(selectedId) && !linked);
   });
-  const node = (lastGraph.nodes || []).find((item) => item.id === selectedId)
-    || null;
+  const node = (lastGraph.nodes || []).find((item) => item.id === selectedId) || null;
   showDetail(node && node.type !== "cluster" ? node : null, lastGraph.edges || []);
   const selectedEl = selectedId ? svg.querySelector(`.node[data-id="${CSS.escape(selectedId)}"]`) : null;
   faceLookAt(selectedEl);
-}
-
-function paintMinimap() {
-  if (!lastLayout) return;
-  const svg = svgEl("svg", { viewBox: `0 0 ${lastLayout.width} ${lastLayout.height}` });
-  for (const item of Object.values(lastLayout.placed)) {
-    svg.append(svgEl("rect", {
-      x: item.x,
-      y: item.y,
-      width: item.w,
-      height: item.h,
-      fill: "#94a3b8",
-    }));
-  }
-  minimapEl.innerHTML = "";
-  minimapEl.append(svg);
 }
 
 function clusterKey(node) {
@@ -523,6 +670,9 @@ function clusteredGraph(data) {
     type: "cluster",
     name: key,
     source: key,
+    category: "Cluster",
+    count: members.length,
+    tech: nodeTech(members[0]),
     cluster: key,
   }));
   const edges = [];
@@ -548,7 +698,8 @@ function graphForCluster(data, key) {
 }
 
 function layoutInWorker(nodes, edges) {
-  if (nodes.length < 180 || typeof Worker === "undefined") return Promise.resolve(layoutGraph(nodes, edges));
+  const compact = compactLayout;
+  if (nodes.length < 180 || typeof Worker === "undefined") return Promise.resolve(layoutGraph(nodes, edges, compact));
   return new Promise((resolve) => {
     const worker = new Worker("/static/layout.js");
     worker.onmessage = (event) => {
@@ -557,66 +708,117 @@ function layoutInWorker(nodes, edges) {
     };
     worker.onerror = () => {
       worker.terminate();
-      resolve(layoutGraph(nodes, edges));
+      resolve(layoutGraph(nodes, edges, compact));
     };
-    worker.postMessage({ nodes, edges });
+    worker.postMessage({ nodes, edges, compact });
   });
 }
 
+function svgText(className, x, y, text, attrs) {
+  const node = svgEl("text", { class: className, x, y, ...attrs });
+  node.textContent = text;
+  return node;
+}
+
+function edgePath(from, to) {
+  const gap = 4;
+  if (to.x >= from.x + from.w) {
+    const x1 = from.x + from.w + 2;
+    const y1 = from.y + from.h / 2;
+    const x2 = to.x - gap;
+    const y2 = to.y + to.h / 2;
+    const mid = (x1 + x2) / 2;
+    return `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+  }
+  if (to.x + to.w <= from.x) {
+    const x1 = from.x - 2;
+    const y1 = from.y + from.h / 2;
+    const x2 = to.x + to.w + gap;
+    const y2 = to.y + to.h / 2;
+    const mid = (x1 + x2) / 2;
+    return `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+  }
+  const down = to.y > from.y;
+  const x1 = from.x + from.w / 2;
+  const y1 = down ? from.y + from.h + 2 : from.y - 2;
+  const x2 = to.x + to.w / 2;
+  const y2 = down ? to.y - gap : to.y + to.h + gap;
+  const mid = (y1 + y2) / 2;
+  return `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
+}
+
+function renderNode(item) {
+  const { node, x, y, w, h } = item;
+  const tech = nodeTech(node);
+  const tone = badgeClass(tech);
+  const group = svgEl("g", { class: "node", "data-id": node.id, tabindex: "0", role: "button", "aria-label": node.label });
+  const tip = svgEl("title");
+  tip.textContent = node.label;
+  const pillW = tech.length * 6 + 12;
+  group.append(
+    tip,
+    svgEl("rect", { class: "card", x, y, width: w, height: h, rx: 12 }),
+    svgEl("rect", { class: `pill ${tone}`, x: x + 12, y: y + 12, width: pillW, height: 17, rx: 4 }),
+    svgText(`pill-text ${tone}`, x + 12 + pillW / 2, y + 24, tech, { "text-anchor": "middle" }),
+    svgText("node-kind", x + w - 12, y + 24, clip(node.category || "Other", 16), { "text-anchor": "end" }),
+    svgText("node-name", x + 12, y + 49, clip(node.name || node.label, 22)),
+    svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, 24)),
+  );
+  return group;
+}
+
+let renderToken = 0;
+
 async function renderGraph(data) {
+  const token = ++renderToken;
   lastGraph = data;
   selectedId = null;
   const nodes = data.nodes || [];
   const edges = data.edges || [];
-  lastLayout = await layoutInWorker(nodes, edges);
-  const { placed, width, height } = lastLayout;
+  const layout = await layoutInWorker(nodes, edges);
+  if (token !== renderToken) return;
+  lastLayout = layout;
+  const { placed, groups, width, height } = layout;
 
-  const svg = svgEl("svg", { role: "img", "aria-label": "Infrastructure diagram" });
+  const svg = svgEl("svg", { role: "group", "aria-label": "Infrastructure diagram" });
+  const defs = svgEl("defs");
+  const marker = svgEl("marker", { id: "arrow", viewBox: "0 0 10 12", refX: 8, refY: 6, markerWidth: 10, markerHeight: 12, markerUnits: "userSpaceOnUse", orient: "auto" });
+  marker.append(svgEl("path", { class: "arrow", d: "M3 1l5 5-5 5" }));
+  defs.append(marker);
+  svg.append(defs);
   const world = svgEl("g", { class: "world" });
 
-  const groups = {};
-  for (const item of Object.values(placed)) {
-    if (!item.node.group) continue;
-    (groups[item.node.group] ||= []).push(item);
-  }
-  for (const [name, items] of Object.entries(groups)) {
-    const minX = Math.min(...items.map((item) => item.x)) - 14;
-    const minY = Math.min(...items.map((item) => item.y)) - 28;
-    const maxX = Math.max(...items.map((item) => item.x + item.w)) + 14;
-    const maxY = Math.max(...items.map((item) => item.y + item.h)) + 14;
+  for (const box of groups) {
     const group = svgEl("g", { class: "group" });
-    group.append(svgEl("rect", { x: minX, y: minY, width: maxX - minX, height: maxY - minY }));
-    const label = svgEl("text", { x: minX + 8, y: minY + 16 });
-    label.textContent = name;
-    group.append(label);
+    const label = clip(box.name.toUpperCase(), 40);
+    const tagW = label.length * 6.5 + 16;
+    group.append(
+      svgEl("rect", { class: "box", x: box.x, y: box.y, width: box.w, height: box.h, rx: 12 }),
+      svgEl("rect", { class: "tag", x: box.x + 12, y: box.y - 10, width: tagW, height: 20, rx: 4 }),
+      svgText("", box.x + 20, box.y + 3.5, label),
+    );
     world.append(group);
   }
 
+  const seen = new Set();
   for (const edge of edges) {
     const from = placed[edge.from];
     const to = placed[edge.to];
-    if (!from || !to) continue;
-    const x1 = from.x + from.w;
-    const y1 = from.y + from.h / 2;
-    const x2 = to.x;
-    const y2 = to.y + to.h / 2;
-    const mid = (x1 + x2) / 2;
+    const key = `${edge.from}->${edge.to}`;
+    if (!from || !to || seen.has(key)) continue;
+    seen.add(key);
     world.append(svgEl("path", {
       class: edge.kind === "depends_on" ? "edge depends" : "edge",
-      d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`,
+      d: edgePath(from, to),
+      "marker-end": "url(#arrow)",
       "data-from": edge.from,
       "data-to": edge.to,
     }));
   }
 
   for (const item of Object.values(placed)) {
-    const group = svgEl("g", { class: "node", "data-id": item.node.id });
-    group.append(svgEl("rect", { x: item.x, y: item.y, width: item.w, height: item.h }));
-    const label = svgEl("text", { x: item.x + 10, y: item.y + 26 });
-    label.textContent = item.node.label || item.node.id;
-    group.append(label);
-    group.addEventListener("click", (event) => {
-      event.stopPropagation();
+    const group = renderNode(item);
+    const activate = () => {
       if (item.node.cluster && data.clustered) {
         openCluster = item.node.cluster;
         document.getElementById("cluster-back").hidden = false;
@@ -625,40 +827,52 @@ async function renderGraph(data) {
       }
       selectedId = selectedId === item.node.id ? null : item.node.id;
       paintSelection(svg);
+    };
+    group.addEventListener("click", (event) => {
+      event.stopPropagation();
+      activate();
+    });
+    group.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      activate();
     });
     world.append(group);
   }
 
   svg.append(world);
   diagramEl.innerHTML = "";
+  diagramEl.classList.toggle("large", nodes.length > 120);
   diagramEl.append(svg);
   diagramEl.hidden = false;
   fitView(svg, width, height);
   showDetail(null, edges);
   faceLookAt(null);
   syncControls();
-
-  svg.addEventListener("click", () => {
-    selectedId = null;
-    paintSelection(svg);
-  });
 }
 
 function bindCanvas() {
   diagramEl.addEventListener("pointerdown", (event) => {
     if (event.target.closest(".node")) return;
-    drag = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
+    drag = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false };
     diagramEl.classList.add("dragging");
     diagramEl.setPointerCapture(event.pointerId);
   });
   diagramEl.addEventListener("pointermove", (event) => {
     if (!drag) return;
-    view.x = drag.vx + (event.clientX - drag.x);
-    view.y = drag.vy + (event.clientY - drag.y);
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    view.x = drag.vx + dx;
+    view.y = drag.vy + dy;
     const svg = diagramEl.querySelector("svg");
     if (svg) applyView(svg);
   });
   const endDrag = () => {
+    if (drag && !drag.moved && selectedId) {
+      selectedId = null;
+      paintSelection(diagramEl.querySelector("svg"));
+    }
     drag = null;
     diagramEl.classList.remove("dragging");
   };
@@ -666,46 +880,54 @@ function bindCanvas() {
   diagramEl.addEventListener("pointercancel", endDrag);
   diagramEl.addEventListener("wheel", (event) => {
     event.preventDefault();
-    const svg = diagramEl.querySelector("svg");
-    if (!svg) return;
-    const next = view.scale * (event.deltaY < 0 ? 1.08 : 0.92);
-    view.scale = Math.min(2.4, Math.max(0.3, next));
-    applyView(svg);
+    const box = diagramEl.getBoundingClientRect();
+    zoomBy(view.scale * (event.deltaY < 0 ? 1.08 : 0.92), event.clientX - box.left, event.clientY - box.top);
   }, { passive: false });
 }
 
+let drawToken = 0;
+
 function resetDiagram() {
+  drawToken += 1;
+  renderToken += 1;
   lastGraph = null;
   sourceGraph = null;
   lastLayout = null;
   pendingGraph = null;
   openCluster = null;
+  selectedId = null;
   graphMode = "auto";
+  view = { x: 0, y: 0, scale: 1 };
+  updateZoomReadout();
   document.getElementById("scale-choice").hidden = true;
   document.getElementById("cluster-back").hidden = true;
   diagramEl.hidden = true;
   diagramEl.innerHTML = "";
   warningsEl.hidden = true;
-  detailEl.hidden = true;
-  minimapEl.hidden = true;
-  document.getElementById("map-toggle").setAttribute("aria-pressed", "false");
+  showDetail(null, []);
   mermaidSource.hidden = true;
   syncControls();
 }
 
-async function draw() {
+async function draw(message) {
   if (files.size === 0) {
     setStatus("Add a file or load a sample first.", true);
     return;
   }
-  setStatus("Reading files…", false);
+  const token = ++drawToken;
+  setStatus("Reading files…", false, true);
   face("work");
-  diagramEl.hidden = true;
   warningsEl.hidden = true;
-  detailEl.hidden = true;
+  mermaidSource.hidden = true;
+  pendingGraph = null;
+  openCluster = null;
+  document.getElementById("scale-choice").hidden = true;
+  document.getElementById("cluster-back").hidden = true;
+  showDetail(null, []);
 
+  const snapshot = new Map(files);
   const body = {
-    files: Array.from(files.entries()).map(([path, content]) => ({ path, content })),
+    files: Array.from(snapshot.entries()).map(([path, content]) => ({ path, content })),
     group_by: document.getElementById("group-by").value || null,
   };
 
@@ -717,17 +939,20 @@ async function draw() {
       body: JSON.stringify(body),
     });
   } catch (err) {
-    setStatus("The diagram service did not respond.", true);
+    if (token === drawToken) setStatus("The diagram service did not respond.", true);
     return;
   }
 
   const data = await res.json().catch(() => ({}));
+  if (token !== drawToken) return;
   if (!res.ok) {
     const detail = data.detail || "Could not draw that input.";
     setStatus(typeof detail === "string" ? detail : "Could not draw that input.", true);
+    syncControls();
     return;
   }
 
+  drawnFiles = snapshot;
   lastMermaid = data.mermaid || "";
   lastDot = data.dot || "";
   mermaidSource.textContent = lastMermaid;
@@ -735,20 +960,21 @@ async function draw() {
   try {
     const count = (data.nodes || []).length;
     if (count > 1000 && graphMode === "auto") {
+      resetDiagram();
       pendingGraph = data;
       document.getElementById("scale-copy").textContent = `${count.toLocaleString()} resources. Choose a view before drawing.`;
       document.getElementById("scale-choice").hidden = false;
       emptyState.hidden = true;
-      setStatus("Large diagram. Choose clustered overview or the full graph.", false);
+      hideStatus();
       face("listen");
-      return;
+    } else {
+      sourceGraph = data;
+      const viewData = count > 250 && graphMode !== "full" ? clusteredGraph(data) : data;
+      await renderGraph(viewData);
+      if (token !== drawToken) return;
+      setStatus(message || (activeSample ? "Diagram updated" : "Diagram generated"), false);
+      face("ok");
     }
-    sourceGraph = data;
-    const viewData = count > 250 && graphMode !== "full" ? clusteredGraph(data) : data;
-    document.getElementById("cluster-back").hidden = !viewData.clustered;
-    await renderGraph(viewData);
-    statusEl.hidden = true;
-    face("ok");
   } catch (err) {
     setStatus("The resources were read, but the diagram could not be drawn.", true);
     mermaidSource.hidden = false;
@@ -770,15 +996,34 @@ function download(filename, text, type) {
   URL.revokeObjectURL(url);
 }
 
+const EXPORT_PAD = 32;
+const EXPORT_PROPS = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-family", "font-size", "font-weight", "letter-spacing"];
+
 function diagramSvgText() {
   const svg = diagramEl.querySelector("svg");
   if (!svg || !lastLayout) return "";
+  const marked = Array.from(svg.querySelectorAll(".selected, .active, .dim"));
+  const classes = marked.map((item) => item.getAttribute("class"));
+  marked.forEach((item) => item.classList.remove("selected", "active", "dim"));
   const clone = svg.cloneNode(true);
+  const source = svg.querySelectorAll("rect, path, text");
+  clone.querySelectorAll("rect, path, text").forEach((copy, index) => {
+    const style = getComputedStyle(source[index]);
+    for (const prop of EXPORT_PROPS) copy.setAttribute(prop, style.getPropertyValue(prop));
+    copy.removeAttribute("style");
+  });
+  marked.forEach((item, index) => item.setAttribute("class", classes[index]));
+  clone.querySelectorAll(".node").forEach((item) => item.removeAttribute("style"));
+  const width = lastLayout.width + EXPORT_PAD * 2;
+  const height = lastLayout.height + EXPORT_PAD * 2;
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  clone.setAttribute("width", String(lastLayout.width));
-  clone.setAttribute("height", String(lastLayout.height));
+  clone.setAttribute("width", String(width));
+  clone.setAttribute("height", String(height));
+  clone.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const world = clone.querySelector(".world");
-  if (world) world.removeAttribute("transform");
+  world.setAttribute("transform", `translate(${EXPORT_PAD} ${EXPORT_PAD})`);
+  const background = getComputedStyle(canvasEl).backgroundColor;
+  world.before(svgEl("rect", { width, height, fill: background }));
   return new XMLSerializer().serializeToString(clone);
 }
 
@@ -789,12 +1034,12 @@ function exportPng() {
   const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
   image.onload = () => {
     const canvas = document.createElement("canvas");
-    canvas.width = lastLayout.width * 2;
-    canvas.height = lastLayout.height * 2;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim() || "#f8fafc";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const width = lastLayout.width + EXPORT_PAD * 2;
+    const height = lastLayout.height + EXPORT_PAD * 2;
+    const scale = Math.min(2, 8000 / Math.max(width, height));
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
       if (!blob) return;
       const pngUrl = URL.createObjectURL(blob);
@@ -806,6 +1051,7 @@ function exportPng() {
     });
     URL.revokeObjectURL(url);
   };
+  image.onerror = () => setStatus("Could not export the PNG.", true);
   image.src = url;
 }
 
@@ -857,40 +1103,64 @@ dropzone.addEventListener("drop", (event) => readDrop(event.dataTransfer));
 
 document.getElementById("tab-upload").addEventListener("click", () => setTab("upload"));
 document.getElementById("tab-paste").addEventListener("click", () => setTab("paste"));
+function snippetName(content) {
+  const text = content.trim();
+  let base = "snippet";
+  let ext = "yaml";
+  if (text.startsWith("{")) {
+    ext = /"resource"\s*:/.test(text) ? "tf.json" : "json";
+  } else if (/^\s*(resource|data|module|provider|variable|terraform)\b/m.test(text)) {
+    ext = "tf";
+  } else if (/^\s*kind:\s*Kustomization\b/m.test(text)) {
+    base = "kustomization";
+  }
+  let name = `${base}.${ext}`;
+  for (let n = 2; files.has(name); n += 1) name = base === "kustomization" ? `overlay-${n}/${base}.${ext}` : `${base}-${n}.${ext}`;
+  return name;
+}
+
 document.getElementById("add-paste").addEventListener("click", () => {
-  const name = document.getElementById("paste-name").value.trim() || "main.tf";
-  const content = document.getElementById("paste").value;
+  const editor = document.getElementById("paste");
+  const content = editor.value;
   if (!content.trim()) {
-    setStatus("Paste some infrastructure code first.", true);
+    setStatus("Paste a snippet first.", true);
     return;
   }
+  startCustom();
+  const name = snippetName(content);
   noteScan(name, false);
   addFile(name, content);
+  editor.value = "";
   markSample(null);
   diagramTitle = "Custom diagram";
   renderFileList();
   face("listen");
-  setStatus("Snippet added. Draw the diagram when the list looks right.", false);
+  setStatus(`Added ${techFor(name, content)} snippet`, false);
 });
 
-document.getElementById("draw").addEventListener("click", draw);
+document.getElementById("draw").addEventListener("click", () => {
+  closeSidebar();
+  draw();
+});
 function clearSource() {
   files.clear();
-  ignoredPaths = [];
-  scannedCount = 0;
-  sawGit = false;
-  showIgnored = false;
-  fileQuery = "";
+  resetScan();
+  resetFileFilters();
   markSample(null);
   diagramTitle = "Untitled diagram";
-  renderFileList();
   resetDiagram();
-  statusEl.hidden = true;
+  renderFileList();
+  hideStatus();
   face("idle");
 }
 
 document.getElementById("clear").addEventListener("click", clearSource);
 document.getElementById("change-source").addEventListener("click", clearSource);
+document.getElementById("home").addEventListener("click", (event) => {
+  event.preventDefault();
+  closeSidebar();
+  clearSource();
+});
 document.getElementById("file-search").addEventListener("input", (event) => {
   fileQuery = event.target.value.trim().toLowerCase();
   renderFileList();
@@ -918,8 +1188,7 @@ document.getElementById("draw-clustered").addEventListener("click", async () => 
   pendingGraph = null;
   sourceGraph = data;
   await renderGraph(clusteredGraph(data));
-  document.getElementById("cluster-back").hidden = false;
-  statusEl.hidden = true;
+  setStatus("Clustered overview ready", false);
   face("ok");
 });
 document.getElementById("draw-full").addEventListener("click", async () => {
@@ -930,16 +1199,17 @@ document.getElementById("draw-full").addEventListener("click", async () => {
   pendingGraph = null;
   sourceGraph = data;
   await renderGraph(data);
-  statusEl.hidden = true;
+  setStatus("Diagram generated", false);
   face("ok");
 });
 document.getElementById("cluster-back").addEventListener("click", async () => {
   if (!sourceGraph) return;
   openCluster = null;
+  document.getElementById("cluster-back").hidden = true;
   await renderGraph(clusteredGraph(sourceGraph));
 });
 document.getElementById("group-by").addEventListener("change", () => {
-  if (files.size) draw();
+  if (files.size && (lastGraph || pendingGraph)) draw();
 });
 
 document.querySelectorAll("[data-sample]").forEach((button) => {
@@ -957,51 +1227,57 @@ document.addEventListener("click", () => {
   exportBtn.setAttribute("aria-expanded", "false");
 });
 exportMenu.addEventListener("click", (event) => {
-  const kind = event.target.dataset.export;
-  if (!kind || !lastGraph) return;
+  const button = event.target.closest("[data-export]");
+  if (!button) return;
+  const kind = button.dataset.export;
+  if (!lastGraph) {
+    setStatus("Draw a diagram before exporting", false, true);
+    statusTimer = setTimeout(hideStatus, 2400);
+    return;
+  }
   if (kind === "svg") download("infradiagram.svg", diagramSvgText(), "image/svg+xml");
   if (kind === "png") exportPng();
   if (kind === "json") download("infradiagram.json", JSON.stringify(sourceGraph || lastGraph, null, 2), "application/json");
   if (kind === "mermaid") download("infradiagram.mmd", lastMermaid);
   if (kind === "dot") download("infradiagram.dot", lastDot);
+  setStatus(`Exported diagram as ${kind.toUpperCase()}`, false);
 });
 
-document.getElementById("zoom-in").addEventListener("click", () => {
-  view.scale = Math.min(2.4, view.scale * 1.15);
-  const svg = diagramEl.querySelector("svg");
-  if (svg) applyView(svg);
-});
-document.getElementById("zoom-out").addEventListener("click", () => {
-  view.scale = Math.max(0.3, view.scale / 1.15);
-  const svg = diagramEl.querySelector("svg");
-  if (svg) applyView(svg);
-});
+document.getElementById("zoom-in").addEventListener("click", () => zoomBy(view.scale + 0.1));
+document.getElementById("zoom-out").addEventListener("click", () => zoomBy(view.scale - 0.1));
 document.getElementById("zoom-fit").addEventListener("click", () => {
   const svg = diagramEl.querySelector("svg");
-  if (!svg || !lastLayout) return;
+  if (!svg || !lastLayout) {
+    view = { x: 0, y: 0, scale: 1 };
+    updateZoomReadout();
+    return;
+  }
   fitView(svg, lastLayout.width, lastLayout.height);
 });
-document.getElementById("relayout").addEventListener("click", () => {
-  const graph = sourceGraph || lastGraph;
-  if (!graph) return;
-  if (openCluster) renderGraph(graphForCluster(graph, openCluster));
-  else if ((graph.nodes || []).length > 250 && graphMode !== "full") renderGraph(clusteredGraph(graph));
-  else renderGraph(graph);
+document.getElementById("relayout").addEventListener("click", async (event) => {
+  compactLayout = !compactLayout;
+  event.currentTarget.setAttribute("aria-pressed", compactLayout ? "true" : "false");
+  if (lastGraph) await renderGraph(lastGraph);
+  setStatus(compactLayout ? "Compact layout enabled" : "Expanded layout enabled", false);
 });
 document.getElementById("grid-toggle").addEventListener("click", (event) => {
   const on = canvasEl.classList.toggle("no-grid") === false;
   event.currentTarget.setAttribute("aria-pressed", on ? "true" : "false");
 });
-document.getElementById("map-toggle").addEventListener("click", (event) => {
-  minimapEl.hidden = !minimapEl.hidden;
-  event.currentTarget.setAttribute("aria-pressed", minimapEl.hidden ? "false" : "true");
-  if (!minimapEl.hidden) paintMinimap();
-});
 
 document.getElementById("theme-toggle").addEventListener("click", () => {
   applyTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
 });
-document.getElementById("docs-btn").addEventListener("click", () => document.getElementById("docs").showModal());
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  closeSidebar();
+  exportMenu.hidden = true;
+  exportBtn.setAttribute("aria-expanded", "false");
+  if (selectedId) {
+    selectedId = null;
+    paintSelection(diagramEl.querySelector("svg"));
+  }
+});
 document.getElementById("menu-btn").addEventListener("click", () => {
   const open = !sidebar.classList.contains("open");
   sidebar.classList.toggle("open", open);
