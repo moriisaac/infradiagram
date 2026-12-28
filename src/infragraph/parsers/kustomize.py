@@ -404,6 +404,7 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
                 provider="kubernetes",
                 source=sources.get(node_id, ""),
                 tags=tags,
+                body=doc,
             )
         )
 

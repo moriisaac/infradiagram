@@ -146,6 +146,7 @@ def parse_cloudformation(files: dict[str, str], graph: Graph) -> None:
                     provider=_provider(rtype),
                     source=path,
                     tags=_tags(props),
+                    body=body,
                 )
             )
 

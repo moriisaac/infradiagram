@@ -161,7 +161,7 @@ def redact_graph(graph: Graph, config: Config) -> Graph:
             leaked = any(node.tags[key] == node.group for key in secret)
             node.group = MASK if leaked else mask(node.group)
         node.tags = {key: MASK if key in secret else mask(value) for key, value in node.tags.items()}
-    graph.edges = [Edge(ids[e.source], ids[e.target], e.kind) for e in graph.edges if e.source in ids and e.target in ids]
+    graph.edges = [Edge(ids[e.source], ids[e.target], e.kind, e.status) for e in graph.edges if e.source in ids and e.target in ids]
     graph.warnings = [mask(w) for w in graph.warnings]
     if graph.title:
         graph.title = mask(graph.title)
