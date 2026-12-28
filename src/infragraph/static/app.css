@@ -137,15 +137,15 @@ button { cursor: pointer; }
 
 .diagram-name {
   gap: 8px;
-  max-width: 280px;
-  padding: 4px 10px;
+  max-width: 420px;
+  padding: 4px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--soft);
   font-size: 12px;
   font-weight: 500;
 }
-.diagram-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#diagram-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex: 0 0 auto; }
 
 .icon-btn, .ghost, .text-btn, .tabs button, .sample, .quick-starts button, .toolbar button {
@@ -294,17 +294,41 @@ textarea { resize: vertical; min-height: 140px; font-size: 12px; }
 }
 .file-list, .samples { list-style: none; padding: 0; margin: 8px 0 0; }
 .samples { display: grid; gap: 6px; }
-.file-list { display: grid; gap: 6px; }
-.file-list li {
+.scan-summary, .git-notice { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.git-notice { color: var(--text); }
+.file-tools { display: grid; gap: 8px; margin-top: 8px; }
+.file-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.file-filters button { min-height: 28px; padding: 2px 8px; font-size: 11px; }
+.file-filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }
+.file-list {
+  position: relative;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.file-list .file-window { position: relative; }
+.file-list .file-row {
+  position: absolute;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
+  height: 46px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
-.file-list .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.file-copy { flex: 1; min-width: 0; }
+.file-list .path, .file-list .folder {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-list .path { font-size: 11px; }
+.file-list .folder { color: var(--muted); font-size: 10px; }
 .file-list button {
   border: 0;
   background: transparent;
@@ -327,13 +351,17 @@ html.dark .badge.cfn { color: #fdba74; }
 
 .sample {
   width: 100%;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  align-items: start;
   text-align: left;
   padding: 8px 10px;
   background: var(--bg);
 }
 .sample[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }
 .sample-name { font-size: 12px; font-weight: 600; }
+.sample-detail { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.35; }
 
 .actions { gap: 8px; margin-top: 10px; }
 #draw {
@@ -368,9 +396,24 @@ html.dark #draw { background: #93c5fd; color: #0f172a; }
   text-align: center;
   padding: 24px;
 }
-.preview { width: min(340px, 100%); opacity: 0.55; margin-bottom: 18px; }
-.preview path { fill: none; stroke: #94a3b8; stroke-width: 1.5; }
-.preview rect { fill: var(--bg); stroke: #cbd5e1; stroke-width: 1.5; }
+.preview { width: min(340px, 100%); margin-bottom: 18px; }
+.preview path { fill: none; stroke: #64748b; stroke-width: 1.5; }
+.preview rect { fill: #fff; stroke: #94a3b8; stroke-width: 1.5; }
+html.dark .preview rect { fill: #1e293b; stroke: #64748b; }
+.scale-choice, .cluster-back {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.scale-choice { top: 16px; display: flex; gap: 8px; align-items: center; }
+.scale-choice p { margin: 0; font-size: 12px; }
+.cluster-back { top: 16px; }
+.diagram.lod-low .node text, .diagram.lod-low .group text { display: none; }
 .empty-state h2 { font-size: 24px; margin-bottom: 8px; }
 .empty-state p { margin: 0 0 18px; color: var(--muted); max-width: 42ch; }
 .quick-starts { flex-wrap: wrap; justify-content: center; gap: 8px; }

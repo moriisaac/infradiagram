@@ -24,6 +24,7 @@
     <div class="diagram-name">
       <span id="diagram-dot" class="dot"></span>
       <span id="diagram-title">Untitled diagram</span>
+      <button type="button" id="change-source" class="text-btn" hidden>Change</button>
     </div>
 
     <div class="top-actions">
@@ -84,7 +85,19 @@
             <span id="file-count">0</span>
           </div>
           <p id="file-empty" class="empty-files">No files added yet.</p>
-          <ul id="file-list" class="file-list"></ul>
+          <p id="scan-summary" class="scan-summary" hidden></p>
+          <p id="git-notice" class="git-notice" hidden>Repository folder detected. Git metadata is ignored.</p>
+          <div id="file-tools" class="file-tools" hidden>
+            <input id="file-search" type="search" placeholder="Search files" autocomplete="off">
+            <div class="file-filters" role="group" aria-label="Filter files">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="tf" aria-pressed="false">Terraform</button>
+              <button type="button" data-filter="cfn" aria-pressed="false">CloudFormation</button>
+              <button type="button" data-filter="k8s" aria-pressed="false">Kustomize</button>
+            </div>
+            <button type="button" id="toggle-ignored" class="text-btn" hidden>View skipped</button>
+          </div>
+          <div id="file-list" class="file-list" hidden></div>
         </section>
 
         <section class="block" aria-labelledby="samples-heading">
@@ -130,6 +143,12 @@
         </div>
       </div>
 
+      <div id="scale-choice" class="scale-choice" hidden>
+        <p id="scale-copy"></p>
+        <button type="button" id="draw-clustered">Clustered overview</button>
+        <button type="button" id="draw-full" class="ghost">Full graph</button>
+      </div>
+      <button type="button" id="cluster-back" class="cluster-back" hidden>All clusters</button>
       <p id="status" class="status" hidden></p>
       <div id="diagram" class="diagram" hidden></div>
       <aside id="detail" class="detail" hidden></aside>
@@ -159,6 +178,7 @@
   </dialog>
 
   <script src="/static/face.js"></script>
+  <script src="/static/layout.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
