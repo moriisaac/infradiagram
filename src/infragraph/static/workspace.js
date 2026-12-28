@@ -912,6 +912,15 @@ function clusterKeys(nodes) {
   return nodes.map((node, index) => `Part ${Math.floor(index / CLUSTER_LIMIT) + 1}`);
 }
 
+function tally(nodes, keyOf) {
+  const counts = new Map();
+  for (const node of nodes) {
+    const key = keyOf(node);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return Array.from(counts).sort((a, b) => b[1] - a[1]);
+}
+
 function clusteredGraph(data) {
   const source = data.nodes || [];
   const keys = clusterKeys(source);
@@ -932,19 +941,20 @@ function clusteredGraph(data) {
     category: "Cluster",
     count: members.length,
     tech: nodeTech(members[0]),
+    kinds: tally(members, (node) => node.type),
+    categories: tally(members, (node) => node.category || "Other"),
   }));
-  const edges = [];
-  const seen = new Set();
+  const links = new Map();
   for (const edge of data.edges || []) {
     const from = owners.get(edge.from);
     const to = owners.get(edge.to);
     if (from === undefined || to === undefined || from === to) continue;
     const id = JSON.stringify([from, to]);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    edges.push({ from: `cluster:${from}`, to: `cluster:${to}`, kind: "reference" });
+    const link = links.get(id);
+    if (link) link.count += 1;
+    else links.set(id, { from: `cluster:${from}`, to: `cluster:${to}`, kind: edge.kind, count: 1 });
   }
-  return { nodes, edges, clustered: true, base: data, owners };
+  return { nodes, edges: Array.from(links.values()), clustered: true, base: data, owners };
 }
 
 function graphForCluster(view, key) {
@@ -1027,6 +1037,12 @@ function categoryColor(category) {
   return CATEGORY_COLORS[category] || CATEGORY_COLORS.Other;
 }
 
+const SHORT_KINDS = { Deployment: "Deploy", Service: "Svc", HTTPRoute: "Routes", ConfigMap: "Config", ServiceAccount: "SA", ScaledObject: "Scale", StatefulSet: "Sts" };
+
+function shortKind(type) {
+  return SHORT_KINDS[type] || String(type).split(/::|_/).pop();
+}
+
 function renderNode(item) {
   const { node, x, y, w, h } = item;
   const tech = nodeTech(node);
@@ -1046,6 +1062,17 @@ function renderNode(item) {
     svgText("node-name", x + 12, y + 49, clip(node.name || node.label, 22)),
     svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, copies > 1 ? 19 : 24)),
   );
+  if (node.cluster) {
+    tip.textContent = `${node.name}\n${node.kinds.slice(0, 8).map(([type, n]) => `${n} ${type}`).join("\n")}`;
+    const summary = node.kinds.slice(0, 3).map(([type, n]) => `${n} ${shortKind(type)}`).join(" · ");
+    group.append(svgText("node-mix", x + 12, y + 86, clip(summary, 27)));
+    let offset = x + 12;
+    for (const [category, n] of node.categories) {
+      const width = ((w - 24) * n) / node.count;
+      group.append(svgEl("rect", { class: "mix", x: offset, y: y + 96, width, height: 5, fill: categoryColor(category) }));
+      offset += width;
+    }
+  }
   if (!node.cluster) {
     group.append(svgEl("circle", { class: "kind-dot", cx: x + w - 12 - kind.length * 6 - 7, cy: y + 20.5, r: 3, fill: categoryColor(node.category) }));
   }
@@ -1124,6 +1151,7 @@ async function renderGraph(data) {
 
   const seen = new Set();
   const kinds = new Set();
+  const counts = [];
   const edgeLayer = svgEl("g", { class: "edges" });
   world.append(edgeLayer);
   for (const edge of edges) {
@@ -1142,6 +1170,11 @@ async function renderGraph(data) {
       "data-from": edge.from,
       "data-to": edge.to,
     }));
+    if (edge.count) {
+      const path = edgeLayer.lastChild;
+      const mid = path.getPointAtLength(path.getTotalLength() / 2);
+      counts.push(svgText("edge-count", mid.x, mid.y + 4, String(edge.count), { "text-anchor": "middle" }));
+    }
   }
 
   for (const item of Object.values(placed)) {
@@ -1174,6 +1207,7 @@ async function renderGraph(data) {
     world.append(group);
   }
 
+  world.append(...counts);
   svg.append(world);
   diagramEl.innerHTML = "";
   diagramEl.classList.toggle("large", nodes.length > 120);

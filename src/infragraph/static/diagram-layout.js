@@ -196,15 +196,17 @@ function layoutGroups(nodes, edges, compact) {
 }
 
 function layoutClusters(nodes, compact) {
-  const gap = compact ? 24 : 48;
+  const gap = compact ? 40 : 80;
+  const w = 208;
+  const h = 114;
   const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length * 1.5)));
   const placed = {};
   nodes.forEach((node, i) => {
-    placed[node.id] = { x: (i % cols) * (NODE_W + gap), y: Math.floor(i / cols) * (NODE_H + gap), w: NODE_W, h: NODE_H, node };
+    placed[node.id] = { x: (i % cols) * (w + gap), y: Math.floor(i / cols) * (h + gap), w, h, node };
   });
   const rows = Math.ceil(nodes.length / cols);
   const used = Math.min(cols, nodes.length);
-  return { placed, groups: [], width: used * NODE_W + (used - 1) * gap, height: rows * NODE_H + (rows - 1) * gap };
+  return { placed, groups: [], width: used * w + (used - 1) * gap, height: rows * h + (rows - 1) * gap };
 }
 
 function layoutGraph(nodes, edges, compact) {
