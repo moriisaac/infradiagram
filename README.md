@@ -61,7 +61,7 @@ infradiagram serve
 
 Open `http://127.0.0.1:43147`. Load a sample, drop files or a folder, or paste a manifest. The canvas can be panned and zoomed, and a resource can be clicked to see what it uses. Export SVG, PNG, JSON, Mermaid, or DOT from the header.
 
-The face in the canvas corner is [visi](https://github.com/joshkim456/visi). It listens while you add files, works while the diagram is drawn, and changes expression when the draw succeeds or fails. Rebuild it with `npm install --prefix face && npm run build --prefix face`.
+The face in the canvas corner is [visi](https://github.com/joshkim456/visi). It listens while you add files, works while the diagram is drawn, looks at a selected resource, and changes expression when the draw succeeds or fails. Rebuild it with `npm install --prefix face && npm run build --prefix face`.
 
 ## Tests
 

@@ -32,6 +32,11 @@ function face(action) {
   if (api && typeof api[action] === "function") api[action]();
 }
 
+function faceLookAt(element) {
+  const api = window.infradiagramFace;
+  if (api && typeof api.lookAt === "function") api.lookAt(element || null);
+}
+
 function setStatus(text, isError) {
   statusEl.hidden = false;
   statusEl.textContent = text;
@@ -359,6 +364,8 @@ function paintSelection(svg) {
   });
   const node = (lastGraph.nodes || []).find((item) => item.id === selectedId);
   showDetail(node, lastGraph.edges || []);
+  const selectedEl = selectedId ? svg.querySelector(`.node[data-id="${CSS.escape(selectedId)}"]`) : null;
+  faceLookAt(selectedEl);
 }
 
 function paintMinimap() {
@@ -443,6 +450,7 @@ function renderGraph(data) {
   diagramEl.hidden = false;
   fitView(svg, width, height);
   showDetail(null, edges);
+  faceLookAt(null);
   syncControls();
 
   svg.addEventListener("click", () => {
