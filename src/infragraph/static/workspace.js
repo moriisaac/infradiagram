@@ -734,7 +734,19 @@ function showDetail(node, edges) {
     field.append(key, el("pre", "", code));
     body.append(field);
   }
-  body.append(detailField("Source", node.source));
+  const copies = node.copies || [node];
+  if (copies.length > 1) {
+    const field = el("div");
+    field.append(el("span", "detail-key", `Defined in ${copies.length} places`));
+    for (const copy of copies) {
+      const line = el("span", "detail-val", `${copy.source} · ${copy.scope || "default"}`);
+      line.title = copy.source;
+      field.append(line);
+    }
+    body.append(field);
+  } else {
+    body.append(detailField("Source", node.source));
+  }
   detailEl.append(head, body);
 }
 
@@ -778,6 +790,38 @@ function keepVisible(svg, nodeEl) {
   view.x += dx;
   view.y += dy;
   applyView(svg);
+}
+
+function mergeRepeats(data) {
+  const nodes = data.nodes || [];
+  const first = new Map();
+  const alias = new Map();
+  const merged = [];
+  for (const node of nodes) {
+    const key = JSON.stringify([node.provider, node.type, node.name, node.group || ""]);
+    const kept = first.get(key);
+    if (!kept) {
+      const copy = { ...node, copies: [node] };
+      first.set(key, copy);
+      merged.push(copy);
+      alias.set(node.id, node.id);
+      continue;
+    }
+    kept.copies.push(node);
+    alias.set(node.id, kept.id);
+  }
+  if (merged.length === nodes.length) return data;
+  const seen = new Set();
+  const edges = [];
+  for (const edge of data.edges || []) {
+    const from = alias.get(edge.from) || edge.from;
+    const to = alias.get(edge.to) || edge.to;
+    const key = JSON.stringify([from, to, edge.kind]);
+    if (from === to || seen.has(key)) continue;
+    seen.add(key);
+    edges.push({ ...edge, from, to });
+  }
+  return { ...data, nodes: merged, edges };
 }
 
 const CLUSTER_LIMIT = 250;
@@ -840,7 +884,7 @@ function graphForCluster(view, key) {
   const ids = new Set(nodes.map((node) => node.id));
   const edges = (view.base.edges || []).filter((edge) => ids.has(edge.from) && ids.has(edge.to));
   const inner = { nodes, edges };
-  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : inner;
+  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : mergeRepeats(inner);
 }
 
 function syncClusterBack() {
@@ -907,6 +951,7 @@ function renderNode(item) {
   const tip = svgEl("title");
   tip.textContent = node.label;
   const pillW = tech.length * 6 + 12;
+  const copies = (node.copies || []).length;
   group.append(
     tip,
     svgEl("rect", { class: "card", x, y, width: w, height: h, rx: 12 }),
@@ -914,8 +959,16 @@ function renderNode(item) {
     svgText(`pill-text ${tone}`, x + 12 + pillW / 2, y + 24, tech, { "text-anchor": "middle" }),
     svgText("node-kind", x + w - 12, y + 24, clip(node.category || "Other", 16), { "text-anchor": "end" }),
     svgText("node-name", x + 12, y + 49, clip(node.name || node.label, 22)),
-    svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, 24)),
+    svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, copies > 1 ? 19 : 24)),
   );
+  if (copies > 1) {
+    const label = `×${copies}`;
+    const width = label.length * 6 + 10;
+    group.append(
+      svgEl("rect", { class: "copies", x: x + w - 12 - width, y: y + 55, width, height: 17, rx: 4 }),
+      svgText("copies-text", x + w - 12 - width / 2, y + 67, label, { "text-anchor": "middle" }),
+    );
+  }
   return group;
 }
 
@@ -1150,7 +1203,7 @@ async function draw(message) {
       face("listen");
     } else {
       sourceGraph = data;
-      const viewData = count > CLUSTER_LIMIT && graphMode !== "full" ? clusteredGraph(data) : data;
+      const viewData = count > CLUSTER_LIMIT && graphMode !== "full" ? clusteredGraph(data) : mergeRepeats(data);
       setBusy("draw", `Laying out ${noun(count, "resource")}…`, "Placing cards on the canvas");
       await renderGraph(viewData);
       if (token !== drawToken) return;
@@ -1177,7 +1230,7 @@ async function drawPending(mode) {
   const token = drawToken;
   setBusy("draw", `Laying out ${noun(data.nodes.length, "resource")}…`, "Placing cards on the canvas");
   await new Promise((resolve) => setTimeout(resolve, 30));
-  await renderGraph(mode === "full" ? data : clusteredGraph(data));
+  await renderGraph(mode === "full" ? mergeRepeats(data) : clusteredGraph(data));
   if (token !== drawToken) return;
   busy = null;
   syncControls();

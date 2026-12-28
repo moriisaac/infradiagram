@@ -542,6 +542,8 @@ html.dark .quick-starts button { border-color: #334155; }
 .diagram .node { cursor: pointer; }
 .diagram .node rect { fill: var(--bg); stroke: var(--line); }
 .diagram .node rect.pill { stroke: none; }
+.diagram .node rect.copies { fill: var(--chip); stroke: none; }
+.diagram .copies-text { font-family: var(--mono); font-size: 9.5px; font-weight: 600; fill: var(--body); }
 .diagram .node .card { fill: var(--bg); stroke: var(--line); stroke-width: 1; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.05)); transition: stroke 0.15s; }
 html.dark .diagram .node .card { stroke: #334155; }
 .diagram .node:hover .card { stroke: #cbd5e1; }
