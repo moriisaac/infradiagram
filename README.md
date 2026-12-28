@@ -132,6 +132,25 @@ infradiagram draw ./infra --focus web --scope dependencies --depth 2
 
 In the web UI, select a resource and use Trace in the inspector.
 
+## Checks
+
+`check` looks for open network rules, public databases, wildcard IAM policies, privileged containers, missing limits and probes, unpinned images, and unused resources.
+
+```bash
+infradiagram check ./infra
+infradiagram check ./infra --format sarif -o infradiagram.sarif --fail-on warning
+```
+
+It exits with code 1 when a finding reaches `--fail-on`, which defaults to `error`. Turn rules off in `.infradiagram.yml`:
+
+```yaml
+checks:
+  disable: [orphan, missing-probe]
+  fail_on: warning
+```
+
+The web UI marks resources with errors or warnings and lists the findings in the inspector.
+
 ## Repository settings
 
 Commit a `.infradiagram.yml` at the root of your repository so everyone gets the same diagram. The CLI looks for it in the target folder and its parents, up to the repository root. The web UI uses it when the folder you load contains one.
