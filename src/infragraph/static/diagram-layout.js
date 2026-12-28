@@ -182,8 +182,10 @@ function layoutGroups(nodes, edges, compact) {
   }
   const boxes = Array.from(byGroup, ([name, members]) => {
     const flow = layoutFlow(members, inner.get(name) || [], compact);
-    return { name, flow, width: flow.width + pad * 2, height: flow.height + 24 + pad };
+    const tier = members.reduce((low, node) => Math.min(low, tierOf(node)), Infinity);
+    return { name, flow, tier, width: flow.width + pad * 2, height: flow.height + 24 + pad };
   });
+  boxes.sort((a, b) => (a.name === "Other") - (b.name === "Other") || a.tier - b.tier);
   const area = boxes.reduce((sum, box) => sum + box.width * box.height, 0);
   const widest = Math.max(0, ...boxes.map((box) => box.width));
   const gap = compact ? 20 : 36;
