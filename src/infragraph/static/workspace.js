@@ -843,7 +843,7 @@ function showDetail(node, edges) {
   const reach = el("div", "detail-links");
   for (const [scope, label] of [["dependencies", "Dependencies"], ["dependents", "Dependents"]]) {
     const result = relatedGraph(node, scope);
-    const count = result.nodes.length - (node.copies || [node]).length;
+    const count = mergeRepeats(result).nodes.length - 1;
     if (count <= 0) continue;
     const button = el("button", "", `${label} (${count.toLocaleString()})`);
     button.type = "button";
