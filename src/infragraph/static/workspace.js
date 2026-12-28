@@ -26,7 +26,6 @@ let drag = null;
 let activeSample = null;
 let diagramTitle = "Untitled diagram";
 let ignoredPaths = [];
-let scannedCount = 0;
 let sawGit = false;
 let showIgnored = false;
 let fileQuery = "";
@@ -147,7 +146,7 @@ function paintCanvasState() {
   } else if (!lastGraph && !pendingGraph && ignoredPaths.length) {
     mode = "error";
     title = "No infrastructure files found";
-    copy = `None of the ${noun(scannedCount, "file")} looked like Terraform, CloudFormation, or Kubernetes.`;
+    copy = `None of the ${noun(ignoredPaths.length, "file")} looked like Terraform, CloudFormation, or Kubernetes.`;
   }
   stateEl.hidden = !mode;
   if (!mode) return;
@@ -289,9 +288,7 @@ function renderFileList() {
   const gitNotice = document.getElementById("git-notice");
   const ignoredToggle = document.getElementById("toggle-ignored");
   document.getElementById("scan-box").hidden = ignoredPaths.length === 0;
-  if (scannedCount) {
-    summary.textContent = `${noun(Math.max(scannedCount, files.size + ignoredPaths.length), "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
-  }
+  summary.textContent = `${noun(files.size + ignoredPaths.length, "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
   gitNotice.hidden = !sawGit;
   tools.hidden = files.size < 6 && !fileQuery && fileFilter === "all";
   ignoredToggle.hidden = ignoredPaths.length === 0;
@@ -305,7 +302,6 @@ function renderFileList() {
 }
 
 function noteScan(path, ignored) {
-  scannedCount += 1;
   if (path.split("/").includes(".git")) sawGit = true;
   if (ignored) ignoredPaths.push(cleanPath(path));
 }
@@ -346,7 +342,6 @@ function resetFileFilters() {
 
 function resetScan() {
   ignoredPaths = [];
-  scannedCount = 0;
   sawGit = false;
   showIgnored = false;
 }
@@ -382,8 +377,11 @@ async function scanFiles(entries) {
   startCustom();
   const others = new Map();
   const candidates = [];
+  const seen = new Set(ignoredPaths);
   for (const entry of entries) {
     const path = cleanPath(entry.path);
+    if (seen.has(path)) continue;
+    seen.add(path);
     const skip = Boolean(skipReason(path)) || entry.file.size > MAX_FILE_BYTES;
     noteScan(path, skip);
     if (!skip) candidates.push({ path, file: entry.file });
