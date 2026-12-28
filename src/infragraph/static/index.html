@@ -180,6 +180,16 @@
 
       <div id="diagram" class="diagram" hidden></div>
 
+      <div id="canvas-state" class="canvas-state" role="status" aria-live="polite" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <h2 id="state-title"></h2>
+        <p id="state-copy"></p>
+        <div class="actions" id="state-actions" hidden>
+          <button type="button" id="state-action" class="primary">Draw diagram</button>
+          <button type="button" id="state-dismiss" class="ghost" hidden>Dismiss</button>
+        </div>
+      </div>
+
       <div id="scale-choice" class="scale-choice" hidden>
         <p id="scale-copy"></p>
         <div class="actions">
@@ -190,7 +200,10 @@
       <button type="button" id="cluster-back" class="ghost cluster-back" hidden>← All clusters</button>
 
       <aside id="detail" class="detail" aria-label="Resource details" hidden></aside>
-      <div id="warnings" class="warnings" hidden></div>
+      <details id="warnings" class="warnings" hidden>
+        <summary id="warnings-summary"></summary>
+        <ul id="warnings-list"></ul>
+      </details>
 
       <div id="toolbar" class="toolbar" role="toolbar" aria-label="Canvas controls">
         <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">

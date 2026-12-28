@@ -73,4 +73,4 @@ pytest
 
 infradiagram parses files. It does not run Terraform, CloudFormation, or `kustomize build`. A reference becomes an edge only when the target resource is in the same input. Unknown resource types still show up as nodes.
 
-Folder reads skip `.git`, `.github`, `node_modules`, `.terraform`, `vendor`, lockfiles, and files that are not Terraform, CloudFormation, or Kubernetes. Those skipped files are not drawn as resources.
+Folder reads skip `.git`, `.github`, `node_modules`, `.terraform`, `vendor`, lockfiles, and files that are not Terraform, CloudFormation, or Kubernetes. YAML and JSON files are kept only when their contents look like a CloudFormation template or a Kubernetes manifest. Those skipped files are not drawn as resources.

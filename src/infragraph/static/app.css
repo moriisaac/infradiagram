@@ -640,6 +640,34 @@ html.dark .detail pre { background: #0b1120; }
   box-shadow: var(--shadow-sm);
   z-index: 20;
 }
+.warnings summary { cursor: pointer; font-weight: 500; }
+.warnings ul { margin: 6px 0 0; padding-left: 16px; overflow-wrap: anywhere; }
+.canvas-state {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  z-index: 20;
+}
+html.dark .canvas-state { border-color: #334155; }
+.canvas-state h2 { font-size: 15px; line-height: 22px; font-weight: 600; }
+.canvas-state p { color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.canvas-state .actions { margin-top: 8px; justify-content: center; }
+.canvas-state.error h2 { color: var(--warn); }
+.spinner { display: none; width: 24px; height: 24px; margin-bottom: 4px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.canvas-state.loading .spinner { display: block; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .scale-choice {
   position: absolute;
   top: 50%;

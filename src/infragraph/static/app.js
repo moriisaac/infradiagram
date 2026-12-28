@@ -47,6 +47,11 @@ const SKIP_NAMES = new Set([".ds_store", "thumbs.db", "package-lock.json", "yarn
 const SKIP_SUFFIXES = [".lock", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".zip", ".gz", ".tgz", ".tar", ".bz2", ".7z", ".rar", ".woff", ".woff2", ".ttf", ".pdf", ".wasm", ".jar", ".exe", ".bin", ".pyc"];
 const KEEP_SUFFIXES = [".tf", ".yaml", ".yml", ".json", ".template"];
 const ROW_HEIGHT = 36;
+const MAX_FILE_BYTES = 1_000_000;
+const stateEl = document.getElementById("canvas-state");
+let busy = null;
+let failure = null;
+let scanToken = 0;
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -73,15 +78,21 @@ function hideStatus() {
   statusEl.hidden = true;
 }
 
-function techFor(path, content) {
-  const lower = path.toLowerCase();
+function contentTech(path, content) {
+  const name = path.split("/").pop();
+  const lower = name.toLowerCase();
   if (lower.endsWith(".tf") || lower.endsWith(".tf.json")) return "TF";
-  if (lower.endsWith(".template")) return "CFN";
-  if ((content || "").includes("AWSTemplateFormatVersion") || lower.includes("cloudformation")) return "CFN";
-  if (lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".json")) {
-    if (/"?Resources"?\s*:/.test(content || "") && (content || "").includes("AWS::")) return "CFN";
-  }
-  return "K8S";
+  if (name === "Kustomization" || name === "kustomization.yaml" || name === "kustomization.yml") return "K8S";
+  const text = content || "";
+  if (text.trimStart().startsWith("{")) return /"Resources"\s*:\s*\{/.test(text) ? "CFN" : null;
+  if (lower.endsWith(".json")) return null;
+  if (/^["']?Resources["']?\s*:/m.test(text)) return "CFN";
+  if ((lower.endsWith(".yaml") || lower.endsWith(".yml")) && /^["']?apiVersion["']?\s*:/m.test(text) && /^["']?kind["']?\s*:/m.test(text)) return "K8S";
+  return null;
+}
+
+function techFor(path, content) {
+  return contentTech(path, content) || "K8S";
 }
 
 function badgeClass(tech) {
@@ -101,14 +112,68 @@ function noun(count, word) {
 
 function syncControls() {
   fileCountEl.textContent = formatCount(files.size);
-  drawBtn.disabled = files.size === 0;
-  emptyState.hidden = Boolean(lastGraph) || Boolean(pendingGraph);
+  drawBtn.disabled = files.size === 0 || Boolean(busy);
+  drawBtn.textContent = busy && busy.kind === "draw" ? "Drawing…" : "Draw diagram";
+  paintCanvasState();
+  emptyState.hidden = Boolean(lastGraph) || Boolean(pendingGraph) || !stateEl.hidden;
   const custom = !activeSample && files.size > 0;
   const title = custom ? `Custom (${formatCount(files.size)} file${files.size === 1 ? "" : "s"})` : diagramTitle;
   document.getElementById("diagram-title").textContent = title;
   const dot = document.getElementById("diagram-dot");
   dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#10B981" : "";
   document.getElementById("change-source").hidden = files.size === 0 && ignoredPaths.length === 0;
+}
+
+function paintCanvasState() {
+  let mode = null;
+  let title = "";
+  let copy = "";
+  let action = "";
+  if (busy) {
+    mode = "loading";
+    title = busy.title;
+    copy = busy.copy;
+  } else if (failure) {
+    mode = "error";
+    title = failure.title;
+    copy = failure.copy;
+    action = files.size ? "Try again" : "";
+  } else if (!lastGraph && !pendingGraph && files.size) {
+    mode = "ready";
+    title = `${noun(files.size, "infrastructure file")} ready`;
+    copy = "Draw the diagram to see the resources in these files.";
+    action = "Draw diagram";
+  } else if (!lastGraph && !pendingGraph && ignoredPaths.length) {
+    mode = "error";
+    title = "No infrastructure files found";
+    copy = `None of the ${noun(scannedCount, "file")} looked like Terraform, CloudFormation, or Kubernetes.`;
+  }
+  stateEl.hidden = !mode;
+  if (!mode) return;
+  stateEl.className = `canvas-state ${mode}`;
+  document.getElementById("state-title").textContent = title;
+  document.getElementById("state-copy").textContent = copy;
+  const primary = document.getElementById("state-action");
+  const dismiss = document.getElementById("state-dismiss");
+  primary.hidden = !action;
+  primary.textContent = action;
+  dismiss.hidden = !(failure && lastGraph);
+  document.getElementById("state-actions").hidden = primary.hidden && dismiss.hidden;
+}
+
+function setBusy(kind, title, copy) {
+  busy = { kind, title, copy };
+  failure = null;
+  hideStatus();
+  syncControls();
+}
+
+function fail(title, copy) {
+  busy = null;
+  failure = { title, copy };
+  hideStatus();
+  face("fail");
+  syncControls();
 }
 
 function markSample(id) {
@@ -205,6 +270,7 @@ function paintFileWindow() {
         files.delete(row.path);
         if (activeSample) markSample(null);
         diagramTitle = files.size ? "Custom diagram" : "Untitled diagram";
+        failure = null;
         if (!files.size) resetDiagram();
         renderFileList();
       });
@@ -284,100 +350,118 @@ function resetScan() {
   showIgnored = false;
 }
 
-async function readChosen(fileList, useRelative) {
-  const chosen = Array.from(fileList || []);
-  if (!chosen.length) return;
-  startCustom();
-  for (const file of chosen) {
-    const path = useRelative && file.webkitRelativePath ? file.webkitRelativePath : file.name;
-    const reason = skipReason(path);
-    noteScan(path, Boolean(reason));
-    if (reason) continue;
-    const content = await file.text();
-    if (content.includes("\0")) {
-      ignoredPaths.push(cleanPath(path));
-      continue;
+function joinPath(base, rel) {
+  const parts = base.split("/").slice(0, -1);
+  for (const part of rel.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/");
+}
+
+function keepKustomizePatches(others) {
+  for (const [path, content] of Array.from(files.entries())) {
+    if (!/(^|\/)(kustomization\.ya?ml|Kustomization)$/.test(path)) continue;
+    for (const match of content.matchAll(/^\s*-\s*(?:path:\s*)?["']?([^"'\s#]+)|^\s+path:\s*["']?([^"'\s#]+)/gm)) {
+      const target = joinPath(path, match[1] || match[2]);
+      for (const candidate of [target, `${target}.yaml`, `${target}.yml`]) {
+        if (!others.has(candidate)) continue;
+        files.set(candidate, others.get(candidate));
+        others.delete(candidate);
+      }
     }
-    addFile(path, content);
-  }
-  if (chosen.length) {
-    markSample(null);
-    diagramTitle = "Custom diagram";
-    renderFileList();
-    face("listen");
-    reportAdded();
   }
 }
 
-function readDirectory(entry, prefix) {
-  return new Promise((resolve, reject) => {
-    const reader = entry.createReader();
-    const collected = [];
-    const next = () => {
-      reader.readEntries(async (batch) => {
-        if (!batch.length) {
-          try {
-            for (const child of collected) await readEntry(child, prefix);
-            resolve();
-          } catch (err) {
-            reject(err);
-          }
-          return;
-        }
-        collected.push(...batch);
-        next();
-      }, reject);
-    };
-    next();
-  });
-}
-
-function readEntry(entry, prefix) {
-  if (entry.isFile) {
-    return new Promise((resolve, reject) => {
-      entry.file(async (file) => {
-        try {
-          const path = prefix + file.name;
-          const reason = skipReason(path);
-          noteScan(path, Boolean(reason));
-          if (!reason) {
-            const content = await file.text();
-            if (content.includes("\0")) ignoredPaths.push(cleanPath(path));
-            else addFile(path, content);
-          }
-          resolve();
-        } catch (err) {
-          reject(err);
-        }
-      }, reject);
+async function scanFiles(entries) {
+  if (!entries.length) return;
+  const token = ++scanToken;
+  drawToken += 1;
+  startCustom();
+  const others = new Map();
+  const candidates = [];
+  for (const entry of entries) {
+    const path = cleanPath(entry.path);
+    const skip = Boolean(skipReason(path)) || entry.file.size > MAX_FILE_BYTES;
+    noteScan(path, skip);
+    if (!skip) candidates.push({ path, file: entry.file });
+  }
+  const isKustomization = (path) => /(^|\/)(kustomization\.ya?ml|Kustomization)$/.test(path);
+  const mayPatch = candidates.some((item) => isKustomization(item.path)) || Array.from(files.keys()).some(isKustomization);
+  for (let i = 0; i < candidates.length; i += 200) {
+    setBusy("scan", "Scanning files…", `Checked ${i.toLocaleString()} of ${candidates.length.toLocaleString()} candidate files`);
+    const batch = candidates.slice(i, i + 200);
+    const contents = await Promise.all(batch.map((item) => item.file.text().catch(() => null)));
+    if (token !== scanToken) return;
+    batch.forEach((item, index) => {
+      const content = contents[index];
+      if (content == null || content.includes("\0")) ignoredPaths.push(item.path);
+      else if (contentTech(item.path, content)) addFile(item.path, content);
+      else if (mayPatch && content.length < 50_000) others.set(item.path, content);
+      else ignoredPaths.push(item.path);
     });
   }
-  if (entry.isDirectory) return readDirectory(entry, `${prefix}${entry.name}/`);
-  return Promise.resolve();
+  keepKustomizePatches(others);
+  for (const path of others.keys()) ignoredPaths.push(path);
+  busy = null;
+  failure = null;
+  markSample(null);
+  diagramTitle = "Custom diagram";
+  renderFileList();
+  face("listen");
+  if (lastGraph) reportAdded();
+}
+
+async function readChosen(fileList, useRelative) {
+  const chosen = Array.from(fileList || []);
+  await scanFiles(chosen.map((file) => ({ file, path: useRelative && file.webkitRelativePath ? file.webkitRelativePath : file.name })));
+}
+
+async function collectEntry(entry, prefix, out) {
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    out.push({ file, path: prefix + file.name });
+    return;
+  }
+  if (!entry.isDirectory) return;
+  const reader = entry.createReader();
+  for (;;) {
+    const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+    if (!batch.length) return;
+    for (const child of batch) await collectEntry(child, `${prefix}${entry.name}/`, out);
+  }
 }
 
 async function readDrop(dataTransfer) {
   const items = Array.from(dataTransfer.items || []);
   const entries = items.map((item) => item.webkitGetAsEntry && item.webkitGetAsEntry()).filter(Boolean);
-  if (entries.length) {
-    startCustom();
-    for (const entry of entries) await readEntry(entry, "");
-    markSample(null);
-    diagramTitle = "Custom diagram";
-    renderFileList();
-    face("listen");
-    reportAdded();
+  if (!entries.length) {
+    await readChosen(dataTransfer.files, false);
     return;
   }
-  await readChosen(dataTransfer.files, false);
+  setBusy("scan", "Scanning files…", "Listing the dropped folder");
+  const out = [];
+  try {
+    for (const entry of entries) await collectEntry(entry, "", out);
+  } catch (err) {
+    fail("Could not read that folder", "Try Browse folder instead.");
+    return;
+  }
+  busy = null;
+  if (!out.length) syncControls();
+  await scanFiles(out);
 }
 
 async function loadSample(id) {
-  setStatus("Loading sample…", false, true);
+  const token = ++scanToken;
+  drawToken += 1;
+  setBusy("draw", "Loading sample…", "Fetching the sample files");
   face("listen");
   const sampleRes = await fetch(`/api/samples/${id}`).catch(() => null);
+  if (token !== scanToken) return;
   if (!sampleRes || !sampleRes.ok) {
-    setStatus("Could not load that sample.", true);
+    fail("Could not load that sample", sampleRes ? "The server could not find the sample files." : OFFLINE);
     return;
   }
   const payload = await sampleRes.json();
@@ -391,21 +475,35 @@ async function loadSample(id) {
   }
   markSample(id);
   diagramTitle = payload.label || "Sample";
+  busy = null;
   renderFileList();
   closeSidebar();
   await draw(`Loaded "${payload.label || "sample"}"`);
 }
 
+const OFFLINE = "The infradiagram server did not respond. Check that infradiagram serve is still running, then try again.";
+const FALLBACK_SAMPLES = [
+  { id: "terraform-web", label: "Terraform web app", detail: "A VPC, subnet, security group, web instance, and asset bucket.", tech: "TF" },
+  { id: "cloudformation-api", label: "CloudFormation API stack", detail: "A function, the role it assumes, and the bucket it reads.", tech: "CFN" },
+  { id: "kustomize-shop", label: "Kustomize shop overlay", detail: "A deployment, service, config map, and secret.", tech: "K8S" },
+];
+
 async function loadSamples() {
-  const res = await fetch("/api/samples");
-  const data = await res.json();
+  let samples = FALLBACK_SAMPLES;
+  try {
+    const res = await fetch("/api/samples");
+    if (res.ok) samples = (await res.json()).samples || FALLBACK_SAMPLES;
+  } catch (err) {
+    samples = FALLBACK_SAMPLES;
+  }
   const box = document.getElementById("samples");
-  for (const sample of data.samples) {
+  box.innerHTML = "";
+  for (const sample of samples) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "sample";
     button.dataset.sample = sample.id;
-    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-pressed", sample.id === activeSample ? "true" : "false");
     const name = document.createElement("span");
     name.className = "sample-name";
     name.textContent = sample.label;
@@ -674,18 +772,30 @@ function keepVisible(svg, nodeEl) {
   applyView(svg);
 }
 
-function clusterKey(node) {
-  const source = node.source || "";
-  const parts = source.split("/").filter(Boolean);
-  if (parts.length > 1) return parts[0];
-  return node.group || "project";
+let clusterOwners = new Map();
+
+function clusterGraphOwners(data) {
+  const nodes = data.nodes || [];
+  const owners = new Map();
+  const groups = new Set(nodes.map((node) => node.group).filter(Boolean));
+  if (groups.size > 1) {
+    for (const node of nodes) owners.set(node.id, node.group || "Other");
+    return owners;
+  }
+  const dirs = nodes.map((node) => (node.source || "").split("/").slice(0, -1));
+  let shared = 0;
+  while (dirs.length && dirs[0][shared] !== undefined && dirs.every((dir) => dir[shared] === dirs[0][shared])) shared += 1;
+  const keys = dirs.map((dir) => dir[shared] || dir[shared - 1] || "project");
+  const byFolder = new Set(keys).size > 1;
+  nodes.forEach((node, index) => owners.set(node.id, byFolder ? keys[index] : node.category || "Other"));
+  return owners;
 }
 
 function clusteredGraph(data) {
+  clusterOwners = clusterGraphOwners(data);
   const groups = {};
   for (const node of data.nodes || []) {
-    const key = clusterKey(node);
-    (groups[key] ||= []).push(node);
+    (groups[clusterOwners.get(node.id)] ||= []).push(node);
   }
   const nodes = Object.entries(groups).map(([key, members]) => ({
     id: `cluster:${key}`,
@@ -696,14 +806,12 @@ function clusteredGraph(data) {
     category: "Cluster",
     count: members.length,
     tech: nodeTech(members[0]),
-    cluster: key,
   }));
   const edges = [];
   const seen = new Set();
-  const owner = Object.fromEntries((data.nodes || []).map((node) => [node.id, clusterKey(node)]));
   for (const edge of data.edges || []) {
-    const from = owner[edge.from];
-    const to = owner[edge.to];
+    const from = clusterOwners.get(edge.from);
+    const to = clusterOwners.get(edge.to);
     if (!from || !to || from === to) continue;
     const id = `${from}->${to}`;
     if (seen.has(id)) continue;
@@ -714,7 +822,7 @@ function clusteredGraph(data) {
 }
 
 function graphForCluster(data, key) {
-  const nodes = (data.nodes || []).filter((node) => clusterKey(node) === key);
+  const nodes = (data.nodes || []).filter((node) => clusterOwners.get(node.id) === key);
   const ids = new Set(nodes.map((node) => node.id));
   const edges = (data.edges || []).filter((edge) => ids.has(edge.from) && ids.has(edge.to));
   return { nodes, edges };
@@ -912,6 +1020,8 @@ let drawToken = 0;
 
 function resetDiagram() {
   drawToken += 1;
+  busy = null;
+  failure = null;
   renderToken += 1;
   lastGraph = null;
   sourceGraph = null;
@@ -932,13 +1042,31 @@ function resetDiagram() {
   syncControls();
 }
 
+function showWarnings(warnings) {
+  warningsEl.hidden = !warnings.length;
+  warningsEl.open = false;
+  document.getElementById("warnings-summary").textContent = `${noun(warnings.length, "warning")} while reading files`;
+  const list = document.getElementById("warnings-list");
+  list.innerHTML = "";
+  for (const warning of warnings.slice(0, 50)) list.append(el("li", "", warning));
+  if (warnings.length > 50) list.append(el("li", "", `and ${(warnings.length - 50).toLocaleString()} more`));
+}
+
 async function draw(message) {
   if (files.size === 0) {
     setStatus("Add a file or load a sample first.", true);
     return;
   }
   const token = ++drawToken;
-  setStatus("Reading files…", false, true);
+  const started = Date.now();
+  const title = `Reading ${noun(files.size, "file")}…`;
+  setBusy("draw", title, "Finding resources and the links between them");
+  const ticker = setInterval(() => {
+    if (token !== drawToken || !busy) return clearInterval(ticker);
+    const seconds = Math.round((Date.now() - started) / 1000);
+    busy.copy = `Finding resources and the links between them · ${seconds}s`;
+    paintCanvasState();
+  }, 1000);
   face("work");
   warningsEl.hidden = true;
   mermaidSource.hidden = true;
@@ -949,29 +1077,35 @@ async function draw(message) {
   showDetail(null, []);
 
   const snapshot = new Map(files);
-  const body = {
-    files: Array.from(snapshot.entries()).map(([path, content]) => ({ path, content })),
-    group_by: document.getElementById("group-by").value || null,
-  };
-
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120_000);
   let res;
+  let data = {};
   try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
     res = await fetch("/api/render", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      signal: controller.signal,
+      body: JSON.stringify({
+        files: Array.from(snapshot.entries()).map(([path, content]) => ({ path, content })),
+        group_by: document.getElementById("group-by").value || null,
+      }),
     });
+    data = await res.json().catch(() => ({}));
   } catch (err) {
-    if (token === drawToken) setStatus("The diagram service did not respond.", true);
+    if (token !== drawToken) return;
+    if (controller.signal.aborted) fail("The diagram took too long", "Reading these files took more than two minutes. Try a smaller folder.");
+    else fail("Could not reach the server", OFFLINE);
     return;
+  } finally {
+    clearInterval(ticker);
+    clearTimeout(timeout);
   }
-
-  const data = await res.json().catch(() => ({}));
   if (token !== drawToken) return;
   if (!res.ok) {
-    const detail = data.detail || "Could not draw that input.";
-    setStatus(typeof detail === "string" ? detail : "Could not draw that input.", true);
-    syncControls();
+    const detail = typeof data.detail === "string" ? data.detail : `The server returned an error (${res.status}).`;
+    fail("Could not draw the diagram", detail.charAt(0).toUpperCase() + detail.slice(1));
     return;
   }
 
@@ -985,28 +1119,45 @@ async function draw(message) {
     if (count > 1000 && graphMode === "auto") {
       resetDiagram();
       pendingGraph = data;
-      document.getElementById("scale-copy").textContent = `${count.toLocaleString()} resources. Choose a view before drawing.`;
+      document.getElementById("scale-copy").textContent = `${count.toLocaleString()} resources found. Choose a view before drawing.`;
       document.getElementById("scale-choice").hidden = false;
-      emptyState.hidden = true;
-      hideStatus();
+      syncControls();
       face("listen");
     } else {
       sourceGraph = data;
       const viewData = count > 250 && graphMode !== "full" ? clusteredGraph(data) : data;
+      setBusy("draw", `Laying out ${noun(count, "resource")}…`, "Placing cards on the canvas");
       await renderGraph(viewData);
       if (token !== drawToken) return;
+      busy = null;
+      syncControls();
       setStatus(message || (activeSample ? "Diagram updated" : "Diagram generated"), false);
       face("ok");
     }
   } catch (err) {
-    setStatus("The resources were read, but the diagram could not be drawn.", true);
+    fail("Could not draw the diagram", "The resources were read, but the layout failed.");
     mermaidSource.hidden = false;
   }
 
-  if (data.warnings && data.warnings.length) {
-    warningsEl.hidden = false;
-    warningsEl.textContent = data.warnings.join(" ");
-  }
+  showWarnings(data.warnings || []);
+}
+
+async function drawPending(mode) {
+  if (!pendingGraph) return;
+  graphMode = mode;
+  document.getElementById("scale-choice").hidden = true;
+  const data = pendingGraph;
+  pendingGraph = null;
+  sourceGraph = data;
+  const token = drawToken;
+  setBusy("draw", `Laying out ${noun(data.nodes.length, "resource")}…`, "Placing cards on the canvas");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await renderGraph(mode === "full" ? data : clusteredGraph(data));
+  if (token !== drawToken) return;
+  busy = null;
+  syncControls();
+  setStatus(mode === "full" ? "Diagram generated" : "Clustered overview ready", false);
+  face("ok");
 }
 
 function download(filename, text, type) {
@@ -1149,8 +1300,14 @@ document.getElementById("add-paste").addEventListener("click", () => {
     setStatus("Paste a snippet first.", true);
     return;
   }
+  let name = snippetName(content);
+  if (!contentTech(name, content)) {
+    setStatus("That snippet does not look like Terraform, CloudFormation, or Kubernetes.", true);
+    return;
+  }
   startCustom();
-  const name = snippetName(content);
+  name = snippetName(content);
+  failure = null;
   noteScan(name, false);
   addFile(name, content);
   editor.value = "";
@@ -1166,6 +1323,7 @@ document.getElementById("draw").addEventListener("click", () => {
   draw();
 });
 function clearSource() {
+  scanToken += 1;
   files.clear();
   resetScan();
   resetFileFilters();
@@ -1204,27 +1362,12 @@ document.querySelectorAll("[data-filter]").forEach((button) => {
   });
 });
 fileListEl.addEventListener("scroll", paintFileWindow);
-document.getElementById("draw-clustered").addEventListener("click", async () => {
-  if (!pendingGraph) return;
-  graphMode = "clustered";
-  document.getElementById("scale-choice").hidden = true;
-  const data = pendingGraph;
-  pendingGraph = null;
-  sourceGraph = data;
-  await renderGraph(clusteredGraph(data));
-  setStatus("Clustered overview ready", false);
-  face("ok");
-});
-document.getElementById("draw-full").addEventListener("click", async () => {
-  if (!pendingGraph) return;
-  graphMode = "full";
-  document.getElementById("scale-choice").hidden = true;
-  const data = pendingGraph;
-  pendingGraph = null;
-  sourceGraph = data;
-  await renderGraph(data);
-  setStatus("Diagram generated", false);
-  face("ok");
+document.getElementById("draw-clustered").addEventListener("click", () => drawPending("clustered"));
+document.getElementById("draw-full").addEventListener("click", () => drawPending("full"));
+document.getElementById("state-action").addEventListener("click", () => draw());
+document.getElementById("state-dismiss").addEventListener("click", () => {
+  failure = null;
+  syncControls();
 });
 document.getElementById("cluster-back").addEventListener("click", async () => {
   if (!sourceGraph) return;
@@ -1233,7 +1376,7 @@ document.getElementById("cluster-back").addEventListener("click", async () => {
   await renderGraph(clusteredGraph(sourceGraph));
 });
 document.getElementById("group-by").addEventListener("change", () => {
-  if (files.size && (lastGraph || pendingGraph)) draw();
+  if (files.size && !busy && (lastGraph || pendingGraph)) draw();
 });
 
 document.querySelectorAll("[data-sample]").forEach((button) => {
@@ -1314,4 +1457,4 @@ applyTheme(localStorage.getItem("infradiagram-theme") === "dark" ? "dark" : "lig
 bindCanvas();
 renderFileList();
 syncControls();
-loadSamples().catch(() => setStatus("Samples could not be loaded.", true));
+loadSamples();
