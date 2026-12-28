@@ -32,18 +32,30 @@ function layoutColumns(nodes, edges, compact) {
   const columns = [];
   for (const node of nodes) (columns[rank.get(node.id)] ||= []).push(node);
   const filled = columns.filter(Boolean);
-  const rows = Math.max(1, ...filled.map((column) => column.length));
+  const maxRows = Math.max(6, Math.ceil(Math.sqrt(nodes.length) * 1.5));
+  const blocks = filled.map((column) => {
+    const lanes = Math.ceil(column.length / maxRows);
+    return { column, lanes, rows: Math.ceil(column.length / lanes) };
+  });
+  const rows = Math.max(1, ...blocks.map((block) => block.rows));
   const height = rows * NODE_H + (rows - 1) * gapY;
   const placed = {};
-  filled.forEach((column, index) => {
-    const columnHeight = column.length * NODE_H + (column.length - 1) * gapY;
+  let x = 0;
+  for (const { column, lanes, rows: blockRows } of blocks) {
+    const columnHeight = blockRows * NODE_H + (blockRows - 1) * gapY;
     const top = (height - columnHeight) / 2;
-    column.forEach((node, row) => {
-      placed[node.id] = { x: index * (NODE_W + gapX), y: top + row * (NODE_H + gapY), w: NODE_W, h: NODE_H, node };
+    column.forEach((node, index) => {
+      placed[node.id] = {
+        x: x + (index % lanes) * (NODE_W + gapY),
+        y: top + Math.floor(index / lanes) * (NODE_H + gapY),
+        w: NODE_W,
+        h: NODE_H,
+        node,
+      };
     });
-  });
-  const width = filled.length ? filled.length * NODE_W + (filled.length - 1) * gapX : 0;
-  return { placed, groups: [], width, height };
+    x += lanes * NODE_W + (lanes - 1) * gapY + gapX;
+  }
+  return { placed, groups: [], width: blocks.length ? x - gapX : 0, height };
 }
 
 function layoutGroups(nodes, edges, compact) {
