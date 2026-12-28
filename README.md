@@ -18,20 +18,20 @@ Output is Mermaid by default, so you can paste the diagram into Markdown. Graphv
 
 The command is `infradiagram`. `infragraph` on PyPI is a different project.
 
-Requires Python 3.10 or newer. To install the latest code from `main`, including the web UI shown above:
-
-```bash
-pipx install git+https://github.com/moriisaac/infradiagram.git
-# or
-uv tool install git+https://github.com/moriisaac/infradiagram.git
-```
-
-infradiagram is also on [PyPI](https://pypi.org/project/infradiagram/). The current PyPI release, 0.1.0, is older than `main`: it has the previous web UI and only supports grouping by folder or tag.
+Requires Python 3.10 or newer. Install 0.2.0 from [PyPI](https://pypi.org/project/infradiagram/):
 
 ```bash
 pipx install infradiagram
 # or
 uv tool install infradiagram
+```
+
+To install the latest code from `main`:
+
+```bash
+pipx install git+https://github.com/moriisaac/infradiagram.git
+# or
+uv tool install git+https://github.com/moriisaac/infradiagram.git
 ```
 
 From a checkout, for development:
