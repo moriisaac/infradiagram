@@ -48,7 +48,7 @@ SAMPLES = {
     },
     "cloudformation-api": {
         "label": "CloudFormation API stack",
-        "detail": "An API, a function, and the table the function reads.",
+        "detail": "A function, the role it assumes, and the bucket it reads.",
     },
     "kustomize-shop": {
         "label": "Kustomize shop overlay",

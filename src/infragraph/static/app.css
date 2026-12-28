@@ -113,9 +113,18 @@ main {
 }
 
 .rail {
-  padding: 24px 20px 32px;
+  padding: 24px 20px 0;
   background: var(--rail);
   border-right: 1px solid var(--line);
+}
+
+@media (min-width: 861px) {
+  .rail {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    overflow: auto;
+  }
 }
 
 .stage {
@@ -245,8 +254,25 @@ input[type="text"], select, textarea {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
   cursor: pointer;
+  list-style: none;
 }
+.paste summary::-webkit-details-marker { display: none; }
+.paste summary::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  flex: 0 0 auto;
+}
+.paste[open] summary::before { transform: rotate(45deg); }
+.paste summary:hover { background: var(--selected); }
 .paste label { margin-top: 12px; }
 .paste button { margin-top: 12px; }
 
@@ -269,7 +295,14 @@ input[type="text"], select, textarea {
 
 .file-list button { min-height: 44px; padding: 4px 10px; }
 
-.rail .actions { margin-top: 24px; grid-template-columns: 1fr auto; }
+.rail .actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: 24px;
+  padding: 12px 0 20px;
+  grid-template-columns: 1fr auto;
+  background: var(--rail);
+}
 
 .viz-tools {
   display: flex;
@@ -352,4 +385,5 @@ input[type="text"], select, textarea {
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
   button:active { transform: none; }
+  .paste summary::before { transition: none; }
 }
