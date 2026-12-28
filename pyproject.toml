@@ -6,6 +6,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Mori Isaac" }]
+
+[project.urls]
+Homepage = "https://github.com/moriisaac/infradiagram"
+Repository = "https://github.com/moriisaac/infradiagram"
 dependencies = [
   "python-hcl2>=8.1",
   "PyYAML>=6",
@@ -29,7 +33,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-infragraph = ["static/*", "static/fonts/*"]
+infragraph = ["static/*", "static/fonts/*", "examples/*/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
