@@ -8,7 +8,7 @@ def _dot(value: str) -> str:
 
 def to_dot(graph: Graph) -> str:
     used: dict[str, str] = {}
-    lines = ["digraph infragraph {", "  rankdir=LR;"]
+    lines = ["digraph infradiagram {", "  rankdir=LR;"]
     if graph.title:
         lines.append(f'  label="{_dot(graph.title)}";')
 
