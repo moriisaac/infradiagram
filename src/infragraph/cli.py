@@ -11,6 +11,7 @@ from infragraph.diff import Diff, diff_graphs, focus
 from infragraph.gitref import checkout
 from infragraph.model import Graph
 from infragraph.project import ProjectError, build_graph, read_path
+from infragraph.query import find_node, subgraph
 from infragraph.render import render
 from infragraph.render.summary import to_diff_json, to_markdown
 from infragraph.services import service_view
@@ -40,6 +41,9 @@ def _run(
     no_config: bool,
     direction: str | None,
     view: str | None = None,
+    focus_on: str | None = None,
+    scope: str = "both",
+    depth: int | None = None,
 ) -> None:
     try:
         found = None if no_config else config_path or find_config(path)
@@ -57,6 +61,8 @@ def _run(
             raise ValueError("view must be resources or services")
         if lens == "services":
             graph = service_view(graph)
+        if focus_on:
+            graph = subgraph(graph, find_node(graph, focus_on).id, scope, depth)
         text = render(graph, fmt, (direction or config.direction).upper())
     except (ProjectError, ValueError, OSError) as exc:
         typer.echo(str(exc), err=True)
@@ -80,6 +86,9 @@ def draw_cmd(
     group_by: str | None = GROUP_BY,
     direction: str | None = DIRECTION,
     view: str | None = VIEW,
+    focus_on: str | None = typer.Option(None, "--focus", help="Only draw this resource and what it connects to"),
+    scope: str = typer.Option("both", "--scope", help="dependencies, dependents, or both"),
+    depth: int | None = typer.Option(None, "--depth", min=1, help="How many hops to follow from --focus"),
     config: Path | None = CONFIG,
     no_config: bool = NO_CONFIG,
     style: Path | None = STYLE,
@@ -91,7 +100,7 @@ def draw_cmd(
         if not chosen:
             typer.echo(f"cannot tell the format of {output.name}; use .svg, .mmd, .dot, .json, or --format", err=True)
             raise typer.Exit(code=1)
-    _run(path, chosen, group_by, style, output, config, no_config, direction, view)
+    _run(path, chosen, group_by, style, output, config, no_config, direction, view, focus_on, scope, depth)
 
 
 @app.command("render")
