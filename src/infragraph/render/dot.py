@@ -2,6 +2,9 @@ from infragraph.model import Graph
 from infragraph.render.ids import IdMap, mermaid_id
 
 
+STATUS = {"added": "#16a34a", "modified": "#d97706", "removed": "#dc2626"}
+
+
 def _dot(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
