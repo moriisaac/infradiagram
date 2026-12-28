@@ -6,6 +6,7 @@ from pathlib import Path
 
 import typer
 
+from infragraph import checks
 from infragraph.config import MASK, VIEWS, Config, find_config, read_config, redact_graph
 from infragraph.diff import Diff, diff_graphs, focus
 from infragraph.gitref import checkout
@@ -228,6 +229,53 @@ def _read_base(old: Path, current: Path, settings: Config) -> dict[str, str]:
         anchor = old.parents[depth - 1] if depth else old
         return read_path(old, replace(settings, path=anchor / settings.path.name))
     return read_path(old, replace(settings, path=None))
+
+
+@app.command("check")
+def check_cmd(
+    path: Path = PATH,
+    fmt: str = typer.Option("text", "--format", "-f", help="text, json, or sarif"),
+    fail_on: str | None = typer.Option(None, "--fail-on", help="info, warning, error, or never"),
+    output: Path | None = OUTPUT,
+    config: Path | None = CONFIG,
+    no_config: bool = NO_CONFIG,
+) -> None:
+    """Check infrastructure for common security and reliability problems."""
+    try:
+        found = None if no_config else config or find_config(path)
+        settings = read_config(found) if found else Config()
+        threshold = fail_on or settings.fail_on
+        if threshold not in (*checks.SEVERITIES, "never"):
+            raise ValueError("fail-on must be info, warning, error, or never")
+        if fmt not in ("text", "json", "sarif"):
+            raise ValueError("format must be text, json, or sarif")
+        graph = build_graph(read_path(path, settings), config=settings)
+        findings = checks.run_checks(graph, settings.disable_checks)
+    except (ProjectError, ValueError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
+
+    for finding in findings:
+        for pattern in settings.redact_patterns:
+            finding.message = pattern.sub(MASK, finding.message)
+
+    if fmt == "sarif":
+        root = path.resolve()
+        cwd = Path.cwd().resolve()
+        prefix = f"{root.relative_to(cwd).as_posix()}/" if root.is_dir() and root != cwd and root.is_relative_to(cwd) else ""
+        text = checks.to_sarif(findings, prefix)
+    elif fmt == "json":
+        text = checks.to_json(findings)
+    else:
+        text = checks.to_text(findings)
+
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text, encoding="utf-8")
+    else:
+        typer.echo(text, nl=False)
+    if threshold != "never" and any(checks.at_least(f.severity, threshold) for f in findings):
+        raise typer.Exit(code=1)
 
 
 @app.command("serve")

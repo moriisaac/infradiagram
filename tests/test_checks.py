@@ -60,3 +60,18 @@ metadata:
     assert "missing-probe" not in {f.rule for f in run_checks(graph, ["missing-probe"])}
     sarif = json.loads(to_sarif(run_checks(graph), "infra/"))
     assert sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "infra/a.yaml"
+
+
+def test_cli_check(tmp_path):
+    from typer.testing import CliRunner
+
+    from infragraph.cli import app
+
+    (tmp_path / "main.tf").write_text('resource "aws_db_instance" "db" {\n  publicly_accessible = true\n}\n')
+    runner = CliRunner()
+    result = runner.invoke(app, ["check", str(tmp_path)])
+    assert result.exit_code == 1 and "public-database" in result.stdout
+    assert runner.invoke(app, ["check", str(tmp_path), "--fail-on", "never"]).exit_code == 0
+    (tmp_path / ".infradiagram.yml").write_text("checks:\n  disable: [public-database]\n")
+    assert runner.invoke(app, ["check", str(tmp_path)]).exit_code == 0
+    assert runner.invoke(app, ["check", str(tmp_path), "-f", "xml"]).exit_code == 2

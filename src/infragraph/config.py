@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from infragraph.checks import RULES, SEVERITIES
 from infragraph.model import Edge, Graph
 from infragraph.render.layout import DIRECTIONS
 
@@ -21,7 +22,7 @@ BUILTIN_PATTERNS = {
     "email": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",
 }
 MASK = "[redacted]"
-KEYS = {"title", "ignore", "hide", "group_by", "direction", "redact", "view"}
+KEYS = {"title", "ignore", "hide", "group_by", "direction", "redact", "view", "checks"}
 VIEWS = ("resources", "services")
 REDACT_KEYS = {"tags", "patterns"}
 
@@ -34,6 +35,8 @@ class Config:
     group_by: str | None = None
     direction: str = "LR"
     view: str = "resources"
+    disable_checks: list[str] = field(default_factory=list)
+    fail_on: str = "error"
     redact_tags: list[str] = field(default_factory=list)
     redact_patterns: list[re.Pattern] = field(default_factory=list)
     path: Path | None = None
@@ -107,7 +110,20 @@ def load_config(text: str) -> Config:
     if unknown:
         raise ValueError(f"unknown redact key: {', '.join(unknown)}")
 
+    checks = data.get("checks") or {}
+    if not isinstance(checks, dict) or set(map(str, checks)) - {"disable", "fail_on"}:
+        raise ValueError("checks must be a mapping with disable and fail_on")
+    disabled = _strings(checks, "disable")
+    unknown = sorted(set(disabled) - set(RULES))
+    if unknown:
+        raise ValueError(f"unknown check: {', '.join(unknown)}")
+    fail_on = _string(checks, "fail_on") or "error"
+    if fail_on not in (*SEVERITIES, "never"):
+        raise ValueError("fail_on must be info, warning, error, or never")
+
     return Config(
+        disable_checks=disabled,
+        fail_on=fail_on,
         title=_string(data, "title"),
         ignore=_strings(data, "ignore"),
         hide=_strings(data, "hide"),
