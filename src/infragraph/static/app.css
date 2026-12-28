@@ -483,6 +483,7 @@ html.dark #draw { background: #93c5fd; color: #0f172a; }
 .menu-btn, .backdrop { display: none; }
 
 @media (max-width: 860px) {
+  .detail { bottom: 72px; }
   .top { grid-template-columns: 1fr auto; }
   .diagram-name, .face, .logo { display: none; }
   .menu-btn { display: grid; }

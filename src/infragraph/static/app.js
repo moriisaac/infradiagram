@@ -310,7 +310,8 @@ function applyView(svg) {
 function fitView(svg, width, height) {
   const box = diagramEl.getBoundingClientRect();
   const scale = Math.min((box.width - 48) / width, (box.height - 96) / height, 1.2);
-  view.scale = Math.max(0.55, Math.min(1.35, scale || 1));
+  // Keep labels readable. A wide diagram can be panned instead of shrunk.
+  view.scale = Math.max(1, Math.min(1.35, scale || 1));
   view.x = 24;
   view.y = 24;
   applyView(svg);
