@@ -6,9 +6,9 @@ def _dot(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def to_dot(graph: Graph) -> str:
+def to_dot(graph: Graph, direction: str = "LR") -> str:
     used = IdMap()
-    lines = ["digraph infradiagram {", "  rankdir=LR;"]
+    lines = ["digraph infradiagram {", f"  rankdir={direction};"]
     if graph.title:
         lines.append(f'  label="{_dot(graph.title)}";')
 
