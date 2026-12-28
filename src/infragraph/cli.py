@@ -6,13 +6,14 @@ from pathlib import Path
 
 import typer
 
-from infragraph.config import MASK, Config, find_config, read_config, redact_graph
+from infragraph.config import MASK, VIEWS, Config, find_config, read_config, redact_graph
 from infragraph.diff import Diff, diff_graphs, focus
 from infragraph.gitref import checkout
 from infragraph.model import Graph
 from infragraph.project import ProjectError, build_graph, read_path
 from infragraph.render import render
 from infragraph.render.summary import to_diff_json, to_markdown
+from infragraph.services import service_view
 from infragraph.style import load_style
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Draw diagrams from infrastructure code.")
@@ -25,6 +26,7 @@ STYLE = typer.Option(None, "--style", help="YAML style file")
 OUTPUT = typer.Option(None, "--output", "-o", help="Write to this file")
 CONFIG = typer.Option(None, "--config", "-c", help="Settings file; defaults to the nearest .infradiagram.yml")
 NO_CONFIG = typer.Option(False, "--no-config", help="Ignore any .infradiagram.yml")
+VIEW = typer.Option(None, "--view", "-v", help="resources or services")
 DIRECTION = typer.Option(None, "--direction", "-d", help="LR, RL, TB, or BT")
 
 
@@ -37,6 +39,7 @@ def _run(
     config_path: Path | None,
     no_config: bool,
     direction: str | None,
+    view: str | None = None,
 ) -> None:
     try:
         found = None if no_config else config_path or find_config(path)
@@ -49,6 +52,11 @@ def _run(
                 files.pop(target.relative_to(root).as_posix(), None)
         parsed_style = load_style(style.read_text(encoding="utf-8")) if style else None
         graph = build_graph(files, style=parsed_style, group_by=group_by, config=config)
+        lens = view or config.view
+        if lens not in VIEWS:
+            raise ValueError("view must be resources or services")
+        if lens == "services":
+            graph = service_view(graph)
         text = render(graph, fmt, (direction or config.direction).upper())
     except (ProjectError, ValueError, OSError) as exc:
         typer.echo(str(exc), err=True)
@@ -71,6 +79,7 @@ def draw_cmd(
     fmt: str | None = typer.Option(None, "--format", "-f", help="svg, mermaid, dot, or json; defaults to the output extension"),
     group_by: str | None = GROUP_BY,
     direction: str | None = DIRECTION,
+    view: str | None = VIEW,
     config: Path | None = CONFIG,
     no_config: bool = NO_CONFIG,
     style: Path | None = STYLE,
@@ -82,7 +91,7 @@ def draw_cmd(
         if not chosen:
             typer.echo(f"cannot tell the format of {output.name}; use .svg, .mmd, .dot, .json, or --format", err=True)
             raise typer.Exit(code=1)
-    _run(path, chosen, group_by, style, output, config, no_config, direction)
+    _run(path, chosen, group_by, style, output, config, no_config, direction, view)
 
 
 @app.command("render")
@@ -93,11 +102,12 @@ def render_cmd(
     style: Path | None = STYLE,
     output: Path | None = OUTPUT,
     direction: str | None = DIRECTION,
+    view: str | None = VIEW,
     config: Path | None = CONFIG,
     no_config: bool = NO_CONFIG,
 ) -> None:
     """Print a diagram as Mermaid, DOT, JSON, or SVG."""
-    _run(path, fmt, group_by, style, output, config, no_config, direction)
+    _run(path, fmt, group_by, style, output, config, no_config, direction, view)
 
 
 def _graph_or_empty(files: dict[str, str], config: Config, group_by: str | None) -> Graph:
