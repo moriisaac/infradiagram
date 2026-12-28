@@ -50,6 +50,7 @@ const stateEl = document.getElementById("canvas-state");
 let busy = null;
 let failure = null;
 let scanToken = 0;
+let samplesOpen = false;
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -122,6 +123,13 @@ function syncControls() {
   const dot = document.getElementById("diagram-dot");
   dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#10B981" : "";
   document.getElementById("change-source").hidden = files.size === 0 && ignoredPaths.length === 0;
+  const toggle = document.getElementById("toggle-samples");
+  if (!custom) samplesOpen = false;
+  sidebar.classList.toggle("custom", custom && !samplesOpen);
+  toggle.hidden = !custom;
+  toggle.textContent = samplesOpen ? "Hide" : "Show";
+  toggle.setAttribute("aria-expanded", !custom || samplesOpen ? "true" : "false");
+  document.getElementById("samples").hidden = custom && !samplesOpen;
 }
 
 function paintCanvasState() {
@@ -297,8 +305,8 @@ function renderFileList() {
   fileListEl.hidden = visibleRows.length === 0;
   fileListEl.innerHTML = `<div class="file-window"></div>`;
   fileListEl.scrollTop = 0;
-  paintFileWindow();
   syncControls();
+  paintFileWindow();
 }
 
 function noteScan(path, ignored) {
@@ -1603,6 +1611,11 @@ document.querySelectorAll("[data-filter]").forEach((button) => {
   });
 });
 fileListEl.addEventListener("scroll", paintFileWindow);
+document.getElementById("toggle-samples").addEventListener("click", () => {
+  samplesOpen = !samplesOpen;
+  syncControls();
+  paintFileWindow();
+});
 document.getElementById("draw-clustered").addEventListener("click", () => drawPending("clustered"));
 document.getElementById("draw-full").addEventListener("click", () => drawPending("full"));
 document.getElementById("state-action").addEventListener("click", () => draw());

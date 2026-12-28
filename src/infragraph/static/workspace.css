@@ -419,6 +419,8 @@ html.dark .file-row { background: rgba(15, 23, 42, 0.6); }
 .badge.k8s { color: var(--k8s-ink); background: var(--k8s-bg); }
 
 .samples { display: flex; flex-direction: column; gap: 6px; }
+.text-btn.small { font-size: 11px; line-height: 16px; }
+.rail.custom .file-list { max-height: max(252px, calc(100vh - 560px)); }
 .sample {
   width: 100%;
   display: block;
