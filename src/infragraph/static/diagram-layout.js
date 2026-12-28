@@ -16,7 +16,8 @@ const CATEGORY_TIERS = {
 };
 
 function tierOf(node) {
-  if (node.provider === "kubernetes" && node.type in KIND_TIERS) return KIND_TIERS[node.type];
+  if (node.provider !== "kubernetes") return 0;
+  if (node.type in KIND_TIERS) return KIND_TIERS[node.type];
   return CATEGORY_TIERS[node.category] ?? 4;
 }
 
@@ -195,22 +196,34 @@ function layoutGroups(nodes, edges, compact) {
   return { placed, groups, width: size.width, height: size.height + 10 };
 }
 
-function layoutClusters(nodes, compact) {
+function layoutClusters(nodes, edges, compact) {
   const gap = compact ? 40 : 80;
   const w = 208;
   const h = 114;
-  const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length * 1.5)));
+  const limit = Math.max(3, Math.ceil(Math.sqrt(nodes.length)));
+  const columns = [];
+  if (edges.length) {
+    for (const column of flowColumns(nodes, edges)) {
+      for (let i = 0; i < column.length; i += limit) columns.push(column.slice(i, i + limit));
+    }
+  } else {
+    const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length * 1.5)));
+    for (let c = 0; c < cols; c += 1) columns.push(nodes.filter((_, i) => i % cols === c));
+  }
   const placed = {};
-  nodes.forEach((node, i) => {
-    placed[node.id] = { x: (i % cols) * (w + gap), y: Math.floor(i / cols) * (h + gap), w, h, node };
+  const rows = Math.max(...columns.map((column) => column.length));
+  const height = rows * h + (rows - 1) * gap;
+  columns.forEach((column, c) => {
+    const top = edges.length ? (height - (column.length * h + (column.length - 1) * gap)) / 2 : 0;
+    column.forEach((node, r) => {
+      placed[node.id] = { x: c * (w + gap), y: top + r * (h + gap), w, h, node };
+    });
   });
-  const rows = Math.ceil(nodes.length / cols);
-  const used = Math.min(cols, nodes.length);
-  return { placed, groups: [], width: used * w + (used - 1) * gap, height: rows * h + (rows - 1) * gap };
+  return { placed, groups: [], width: columns.length * w + (columns.length - 1) * gap, height };
 }
 
 function layoutGraph(nodes, edges, compact) {
-  if (nodes.length && nodes[0].cluster !== undefined) return layoutClusters(nodes, compact);
+  if (nodes.length && nodes[0].cluster !== undefined) return layoutClusters(nodes, edges, compact);
   const grouped = nodes.some((node) => node.group);
   return grouped ? layoutGroups(nodes, edges, compact) : layoutFlow(nodes, edges, compact);
 }
