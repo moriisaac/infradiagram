@@ -297,6 +297,7 @@ textarea { resize: vertical; min-height: 140px; font-size: 12px; }
 .scan-summary, .git-notice { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .git-notice { color: var(--text); }
 .file-tools { display: grid; gap: 8px; margin-top: 8px; }
+#toggle-ignored { margin-top: 8px; }
 .file-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .file-filters button { min-height: 28px; padding: 2px 8px; font-size: 11px; }
 .file-filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }

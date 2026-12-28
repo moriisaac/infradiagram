@@ -83,6 +83,10 @@ function formatCount(count) {
   return `${(count / 1000).toFixed(count < 10000 ? 1 : 0)}k`;
 }
 
+function noun(count, word) {
+  return `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+}
+
 function syncControls() {
   fileCountEl.textContent = formatCount(files.size);
   drawBtn.disabled = files.size === 0;
@@ -90,7 +94,7 @@ function syncControls() {
   exportBtn.disabled = !ready;
   toolbar.hidden = !ready;
   emptyState.hidden = ready || Boolean(pendingGraph);
-  const count = files.size ? ` · ${formatCount(files.size)} files` : "";
+  const count = files.size ? ` · ${formatCount(files.size)} file${files.size === 1 ? "" : "s"}` : "";
   document.getElementById("diagram-title").textContent = `${diagramTitle}${count}`;
   document.getElementById("change-source").hidden = files.size === 0 && ignoredPaths.length === 0;
 }
@@ -118,6 +122,11 @@ function skipReason(path) {
   if (name === "Kustomization" || lower === "kustomization.yaml" || lower === "kustomization.yml" || lower.endsWith(".tf.json")) return null;
   if (KEEP_SUFFIXES.some((suffix) => lower.endsWith(suffix))) return null;
   return "not an infrastructure file";
+}
+
+function middlePath(path) {
+  if (path.length <= 32) return path;
+  return `${path.slice(0, 12)}…${path.slice(-16)}`;
 }
 
 function shortFolder(path) {
@@ -161,11 +170,13 @@ function paintFileWindow() {
     copy.className = "file-copy";
     const name = document.createElement("span");
     name.className = "path";
-    name.textContent = row.path.split("/").pop();
+    name.textContent = row.ignored ? middlePath(row.path) : row.path.split("/").pop();
     name.title = row.path;
     const folder = document.createElement("span");
     folder.className = "folder";
-    folder.textContent = row.ignored ? "Skipped" : (shortFolder(row.path) || " ");
+    const folderText = row.ignored ? "Skipped" : shortFolder(row.path);
+    folder.textContent = folderText;
+    folder.hidden = !folderText;
     copy.append(name, folder);
     if (row.ignored) {
       item.append(copy);
@@ -198,10 +209,10 @@ function renderFileList() {
   const ignoredToggle = document.getElementById("toggle-ignored");
   summary.hidden = scannedCount === 0;
   if (scannedCount) {
-    summary.textContent = `${scannedCount.toLocaleString()} files scanned → ${files.size.toLocaleString()} infrastructure files (${ignoredPaths.length.toLocaleString()} ignored)`;
+    summary.textContent = `${noun(scannedCount, "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
   }
   gitNotice.hidden = !sawGit;
-  tools.hidden = !hasAnything;
+  tools.hidden = files.size < 6;
   ignoredToggle.hidden = ignoredPaths.length === 0;
   ignoredToggle.textContent = showIgnored ? "Show infrastructure files" : "View skipped";
   visibleRows = rowsForView();
@@ -251,7 +262,7 @@ async function readChosen(fileList, useRelative) {
     diagramTitle = "Custom diagram";
     renderFileList();
     face("listen");
-    setStatus(`${files.size} infrastructure files ready. ${ignoredPaths.length} ignored.`, false);
+    setStatus(`${noun(files.size, "infrastructure file")} ready. ${ignoredPaths.length} ignored.`, false);
   }
 }
 
@@ -312,7 +323,7 @@ async function readDrop(dataTransfer) {
     diagramTitle = "Custom diagram";
     renderFileList();
     face("listen");
-    setStatus(`${files.size} infrastructure files ready. ${ignoredPaths.length} ignored.`, false);
+    setStatus(`${noun(files.size, "infrastructure file")} ready. ${ignoredPaths.length} ignored.`, false);
     return;
   }
   await readChosen(dataTransfer.files, false);
