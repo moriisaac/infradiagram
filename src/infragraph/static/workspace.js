@@ -824,6 +824,68 @@ function mergeRepeats(data) {
   return { ...data, nodes: merged, edges };
 }
 
+const APP_LABELS = ["app.kubernetes.io/name", "app.kubernetes.io/instance", "app", "k8s-app", "application", "App", "Application"];
+
+function appLabel(node) {
+  const tags = node.tags || {};
+  for (const key of APP_LABELS) if (tags[key]) return tags[key];
+  return "";
+}
+
+function groupByApp(data) {
+  const nodes = data.nodes || [];
+  if (nodes.length < 8 || nodes.some((node) => node.group)) return data;
+  const owner = new Map();
+  for (const node of nodes) {
+    const label = appLabel(node);
+    if (label) owner.set(node.id, label);
+  }
+  const known = Array.from(new Set(owner.values())).sort((a, b) => b.length - a.length);
+  const names = new Map();
+  for (const node of nodes) {
+    if (owner.has(node.id)) continue;
+    const name = String(node.name || "");
+    const match = known.find((app) => name === app || name.startsWith(`${app}-`));
+    if (match) owner.set(node.id, match);
+    else names.set(node.id, name);
+  }
+  // Unlabeled resources that share a name or a leading prefix belong together.
+  const prefixes = new Map();
+  for (const name of names.values()) {
+    const parts = name.split(/[-_.]/);
+    for (let i = 1; i <= parts.length; i += 1) {
+      const prefix = parts.slice(0, i).join("-");
+      prefixes.set(prefix, (prefixes.get(prefix) || 0) + 1);
+    }
+  }
+  for (const [id, name] of names) {
+    const parts = name.split(/[-_.]/);
+    for (let i = parts.length; i >= 1; i -= 1) {
+      const prefix = parts.slice(0, i).join("-");
+      const count = prefixes.get(prefix);
+      if (count > 1 && count <= Math.max(12, nodes.length / 3) && prefix.length > 2) {
+        owner.set(id, prefix);
+        break;
+      }
+    }
+  }
+  for (const edge of data.edges || []) {
+    if (owner.has(edge.from) && !owner.has(edge.to)) owner.set(edge.to, owner.get(edge.from));
+    else if (owner.has(edge.to) && !owner.has(edge.from)) owner.set(edge.from, owner.get(edge.to));
+  }
+  const sizes = new Map();
+  for (const app of owner.values()) sizes.set(app, (sizes.get(app) || 0) + 1);
+  const apps = Array.from(sizes).filter(([, size]) => size > 1).map(([app]) => app);
+  if (apps.length < 2) {
+    if (new Set(nodes.map((node) => node.type)).size < 2) return data;
+    return { ...data, nodes: nodes.map((node) => ({ ...node, group: node.type })) };
+  }
+  const keep = new Set(apps);
+  const grouped = nodes.map((node) => ({ ...node, group: keep.has(owner.get(node.id)) ? owner.get(node.id) : "Other" }));
+  grouped.sort((a, b) => (a.group === "Other") - (b.group === "Other") || a.group.localeCompare(b.group));
+  return { ...data, nodes: grouped };
+}
+
 const CLUSTER_LIMIT = 250;
 let clusterTrail = [];
 
@@ -884,7 +946,7 @@ function graphForCluster(view, key) {
   const ids = new Set(nodes.map((node) => node.id));
   const edges = (view.base.edges || []).filter((edge) => ids.has(edge.from) && ids.has(edge.to));
   const inner = { nodes, edges };
-  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : mergeRepeats(inner);
+  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : groupByApp(mergeRepeats(inner));
 }
 
 function syncClusterBack() {
