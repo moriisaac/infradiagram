@@ -4,66 +4,75 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>infradiagram</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230f6b5c'/></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231b1a17'/><path d='M3 8h4l2-3 2 6 2-3h0' stroke='%23e7c27a' fill='none' stroke-width='1.4'/></svg>">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <header>
-    <div>
-      <h1>infradiagram</h1>
-      <p>Read Terraform, CloudFormation, or Kustomize and draw the resources and the links between them.</p>
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"></span>
+      <div>
+        <h1>infradiagram</h1>
+        <p>Diagrams from Terraform, CloudFormation, and Kustomize.</p>
+      </div>
     </div>
+    <p class="top-note">Reads the files. Draws the references.</p>
   </header>
 
   <main>
-    <section class="panel">
-      <h2>Input</h2>
+    <aside class="rail">
+      <h2>Source</h2>
       <div class="samples" id="samples"></div>
 
-      <label class="file-label">
-        Add files
-        <input id="file-input" type="file" multiple>
-      </label>
-      <label class="file-label">
-        Add a folder
-        <input id="folder-input" type="file" webkitdirectory multiple>
-      </label>
-
-      <label for="paste-name">File name</label>
-      <input id="paste-name" type="text" placeholder="main.tf" value="main.tf">
-      <label for="paste">Paste file contents</label>
-      <textarea id="paste" rows="8" placeholder="resource &quot;aws_vpc&quot; &quot;main&quot; { ... }"></textarea>
-      <button type="button" id="add-paste">Add pasted file</button>
-
-      <div class="controls">
-        <label for="group-by">Group by</label>
-        <select id="group-by">
-          <option value="">None</option>
-          <option value="folder">Folder</option>
-          <option value="tag:Name">Tag Name</option>
-          <option value="tag:app">Tag app</option>
-        </select>
+      <div class="pickers">
+        <label class="file-label">
+          Files
+          <input id="file-input" type="file" multiple>
+        </label>
+        <label class="file-label">
+          Folder
+          <input id="folder-input" type="file" webkitdirectory multiple>
+        </label>
       </div>
+
+      <details class="paste">
+        <summary>Paste one file</summary>
+        <label for="paste-name">File name</label>
+        <input id="paste-name" type="text" placeholder="main.tf" value="main.tf">
+        <label for="paste">Contents</label>
+        <textarea id="paste" rows="7" placeholder="resource &quot;aws_vpc&quot; &quot;main&quot; { ... }"></textarea>
+        <button type="button" id="add-paste">Add pasted file</button>
+      </details>
+
+      <label for="group-by">Group by</label>
+      <select id="group-by">
+        <option value="">None</option>
+        <option value="folder">Folder</option>
+        <option value="tag:Name">Tag Name</option>
+        <option value="tag:app">Tag app</option>
+      </select>
 
       <ul id="file-list" class="file-list"></ul>
       <div class="actions">
-        <button type="button" id="draw">Draw diagram</button>
+        <button type="button" id="draw">Draw</button>
         <button type="button" id="clear" class="secondary">Clear</button>
       </div>
-    </section>
+    </aside>
 
-    <section class="panel result">
-      <h2>Diagram</h2>
+    <section class="stage">
+      <div class="stage-head">
+        <h2>Diagram</h2>
+        <div class="actions" id="export-actions" hidden>
+          <button type="button" id="copy-mermaid">Copy Mermaid</button>
+          <button type="button" id="download-mermaid" class="secondary">Mermaid</button>
+          <button type="button" id="download-dot" class="secondary">DOT</button>
+        </div>
+      </div>
       <p id="status" class="status">Load a sample or add files to draw a diagram.</p>
       <div id="diagram" class="diagram" hidden></div>
       <div id="warnings" class="warnings" hidden></div>
       <h3 id="resources-heading" hidden>Resources</h3>
       <ul id="resources" class="resources"></ul>
-      <div class="actions" id="export-actions" hidden>
-        <button type="button" id="copy-mermaid">Copy Mermaid</button>
-        <button type="button" id="download-mermaid" class="secondary">Download Mermaid</button>
-        <button type="button" id="download-dot" class="secondary">Download DOT</button>
-      </div>
       <pre id="mermaid-source" hidden></pre>
     </section>
   </main>

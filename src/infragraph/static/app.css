@@ -1,60 +1,102 @@
 :root {
-  --ink: #1c2421;
-  --muted: #5c675f;
-  --line: #d5ddd6;
-  --paper: #f4f1ea;
-  --panel: #fffdf8;
-  --accent: #0f6b5c;
-  --accent-ink: #ffffff;
+  --ink: #1b1a17;
+  --muted: #6d675c;
+  --line: #d9d1c3;
+  --paper: #efe8dc;
+  --rail: #f7f3eb;
+  --stage: #fbf8f2;
+  --accent: #9a3412;
+  --accent-ink: #fff8f1;
   --warn: #8a4b08;
   --error: #8d1f1f;
+  --node: #fffdf8;
 }
 
 * { box-sizing: border-box; }
 
+html, body { height: 100%; }
+
 body {
   margin: 0;
-  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   color: var(--ink);
-  background: var(--paper);
+  background:
+    linear-gradient(180deg, rgba(27, 26, 23, 0.03), transparent 180px),
+    var(--paper);
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
 }
 
-header, main {
-  width: min(1120px, calc(100% - 32px));
-  margin: 0 auto;
+h1, h2, h3, .brand h1 {
+  font-family: "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+  font-weight: 600;
+  margin: 0;
 }
 
-header {
-  padding: 28px 0 8px;
+.top {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: end;
+  padding: 22px 28px 14px;
+  border-bottom: 1px solid var(--line);
 }
 
-h1, h2, h3 { margin: 0 0 8px; font-weight: 600; }
-h1 { font-size: 2rem; }
-header p, .status { color: var(--muted); }
+.brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.mark {
+  width: 28px;
+  height: 28px;
+  background: var(--ink);
+  box-shadow: inset 0 0 0 2px #e7c27a;
+}
+
+.brand h1 {
+  font-size: 1.7rem;
+  letter-spacing: -0.03em;
+}
+
+.brand p, .top-note, .status { color: var(--muted); margin: 2px 0 0; }
+.top-note { margin: 0; font-size: 0.92rem; }
 
 main {
   display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-  gap: 16px;
-  padding: 12px 0 40px;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: calc(100% - 84px);
 }
 
-.panel {
+.rail {
+  padding: 18px 18px 28px;
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+}
+
+.stage {
   min-width: 0;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px;
+  padding: 18px 22px 32px;
+  background: var(--stage);
 }
 
-.samples, .actions, .controls {
+.stage-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+h2 { font-size: 1.15rem; margin-bottom: 10px; }
+h3 { font-size: 1rem; margin: 16px 0 6px; }
+
+.samples, .actions, .pickers {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 12px 0;
+  margin: 10px 0;
 }
 
-button, select, input, textarea {
+button, select, input, textarea, summary {
   font: inherit;
 }
 
@@ -62,31 +104,37 @@ button {
   background: var(--accent);
   color: var(--accent-ink);
   border: 0;
-  border-radius: 8px;
-  padding: 8px 12px;
+  padding: 7px 11px;
   cursor: pointer;
 }
 
-button.secondary {
+button.secondary, .samples button {
   background: transparent;
   color: var(--ink);
   border: 1px solid var(--line);
 }
 
-label, .file-label {
+.samples button { width: 100%; text-align: left; }
+
+label, .file-label, .paste summary {
   display: block;
-  margin-top: 10px;
-  font-size: 0.95rem;
+  margin-top: 12px;
+  font-size: 0.92rem;
 }
+
+.pickers .file-label { margin-top: 0; flex: 1; }
 
 input[type="text"], select, textarea {
   width: 100%;
   margin-top: 4px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px;
+  padding: 7px 8px;
   background: white;
+  color: var(--ink);
 }
+
+.paste { margin-top: 8px; }
+.paste button { margin-top: 8px; }
 
 .file-list, .resources {
   list-style: none;
@@ -101,17 +149,21 @@ input[type="text"], select, textarea {
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
 }
 
 .diagram {
   max-width: 100%;
   overflow: auto;
-  background: white;
+  background:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px),
+    #fffdf8;
+  background-size: 24px 24px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px;
-  min-height: 220px;
+  margin-top: 12px;
+  min-height: 420px;
+  padding: 12px;
 }
 
 .diagram svg {
@@ -127,7 +179,9 @@ input[type="text"], select, textarea {
 
 .status.error { color: var(--error); }
 
-@media (max-width: 800px) {
+@media (max-width: 860px) {
+  .top { display: block; padding: 16px; }
+  .top-note { margin-top: 8px; }
   main { grid-template-columns: minmax(0, 1fr); }
-  header, main { width: min(1120px, calc(100% - 20px)); }
+  .rail { border-right: 0; border-bottom: 1px solid var(--line); }
 }
