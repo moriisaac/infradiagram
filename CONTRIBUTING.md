@@ -1,6 +1,6 @@
 # Contributing
 
-InfraGraph is a small parser plus a diagram renderer. The useful place to add support is a new parser.
+infradiagram is a small parser plus a diagram renderer. The useful place to add support is a new parser.
 
 1. Put the parser in `src/infragraph/parsers/`.
 2. Return nodes and edges through `infragraph.model.Graph`.

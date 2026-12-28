@@ -48,4 +48,4 @@ def test_api_rejects_empty_and_cross_site():
 def test_home_page():
     response = client.get("/")
     assert response.status_code == 200
-    assert "InfraGraph" in response.text
+    assert "infradiagram" in response.text

@@ -17,7 +17,7 @@ MAX_FILES = 40
 MAX_FILE_BYTES = 200_000
 MAX_TOTAL_BYTES = 1_500_000
 
-app = FastAPI(title="InfraGraph")
+app = FastAPI(title="infradiagram")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

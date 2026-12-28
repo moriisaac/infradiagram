@@ -1,6 +1,6 @@
-# InfraGraph
+# infradiagram
 
-InfraGraph reads infrastructure code and draws the resources it finds, plus the references between them.
+infradiagram reads infrastructure code and draws the resources it finds, plus the references between them.
 
 It understands:
 
@@ -69,4 +69,4 @@ pytest
 
 ## Limits
 
-InfraGraph parses files. It does not run Terraform, CloudFormation, or `kustomize build`. A reference becomes an edge only when the target resource is in the same input. Unknown resource types still show up as nodes.
+infradiagram parses files. It does not run Terraform, CloudFormation, or `kustomize build`. A reference becomes an edge only when the target resource is in the same input. Unknown resource types still show up as nodes.
