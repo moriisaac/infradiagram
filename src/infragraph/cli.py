@@ -15,7 +15,7 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, help="Draw diagram
 def render_cmd(
     path: Path = typer.Argument(..., exists=True, help="File or directory to read"),
     fmt: str = typer.Option("mermaid", "--format", "-f", help="mermaid, dot, or json"),
-    group_by: str | None = typer.Option(None, "--group-by", help="folder or tag:KEY"),
+    group_by: str | None = typer.Option(None, "--group-by", help="folder, type, provider, scope, or tag:KEY"),
     style: Path | None = typer.Option(None, "--style", help="YAML style file"),
     output: Path | None = typer.Option(None, "--output", "-o", help="Write to this file"),
 ) -> None:

@@ -82,3 +82,15 @@ def test_api_ignores_git_metadata_instead_of_drawing_it():
     assert body["scan"]["ignored"] == 2
     assert body["scan"]["git"] is True
     assert all("HEAD" not in node["id"] for node in body["nodes"])
+
+
+def test_api_groups_by_type_and_scope():
+    sample = client.get("/api/samples/terraform-web").json()["files"]
+    by_type = client.post("/api/render", json={"files": sample, "group_by": "type"}).json()
+    groups = {node["id"]: node["group"] for node in by_type["nodes"]}
+    assert groups["aws_vpc.main"] == "Network"
+    assert groups["aws_instance.web"] == "Compute"
+
+    files = sample + [{"path": "provider.tf", "content": 'provider "aws" {\n  region = "eu-west-1"\n}\n'}]
+    by_scope = client.post("/api/render", json={"files": files, "group_by": "scope"}).json()
+    assert {node["group"] for node in by_scope["nodes"]} == {"eu-west-1"}

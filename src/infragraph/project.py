@@ -92,7 +92,7 @@ def build_graph(files: dict[str, str], style: Style | None = None, group_by: str
     apply_style(graph, style.hide, style.title)
     chosen = group_by or style.group_by
     if chosen:
-        group_graph(graph, chosen)
+        group_graph(graph, chosen, files)
     if not graph.nodes:
         raise ProjectError("every resource was hidden by the style file")
     return graph

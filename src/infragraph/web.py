@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from infragraph.grouping import category_for, scopes_for
 from infragraph.ingest import saw_git
 from infragraph.project import ProjectError, build_graph, normalize_files, read_path, select_files
 from infragraph.render import render
@@ -46,7 +47,7 @@ def _examples_dir() -> Path:
 SAMPLES = {
     "terraform-web": {
         "label": "Terraform web app",
-        "detail": "A VPC, a subnet, a security group, a web instance, and an asset bucket.",
+        "detail": "A VPC, subnet, security group, web instance, and asset bucket.",
         "tech": "TF",
     },
     "cloudformation-api": {
@@ -56,7 +57,7 @@ SAMPLES = {
     },
     "kustomize-shop": {
         "label": "Kustomize shop overlay",
-        "detail": "A deployment, a service, a config map, and a secret.",
+        "detail": "A deployment, service, config map, and secret.",
         "tech": "K8S",
     },
 }
@@ -135,6 +136,10 @@ def api_render(payload: RenderIn, request: Request) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     data = to_dict(graph)
+    scopes = scopes_for(graph.nodes, files)
+    for node in data["nodes"]:
+        node["category"] = category_for(node["type"])
+        node["scope"] = scopes[node["id"]]
     data["mermaid"] = render(graph, "mermaid")
     data["dot"] = render(graph, "dot")
     data["output"] = diagram
