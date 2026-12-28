@@ -2,6 +2,8 @@
 
 infradiagram reads infrastructure code and draws the resources it finds, plus the references between them.
 
+Its what I need, so I decided to have everyone be part of it and also use it where necessary!! Enjoy and contribute.
+
 It understands:
 
 - Terraform `.tf` files
