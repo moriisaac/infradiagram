@@ -745,7 +745,7 @@ function showDetail(node, edges) {
     const field = el("div");
     field.append(el("span", "detail-key", `Defined in ${copies.length} places`));
     for (const copy of copies) {
-      const line = el("span", "detail-val", `${copy.source} · ${copy.scope || "default"}`);
+      const line = el("span", "detail-val detail-copy", `${copy.source} · ${copy.scope || "default"}`);
       line.title = copy.source;
       field.append(line);
     }
@@ -1049,6 +1049,16 @@ function shortKind(type) {
   return SHORT_KINDS[type] || String(type).split(/::|_/).pop();
 }
 
+function mixSummary(kinds) {
+  const parts = [];
+  for (const [type, n] of kinds.slice(0, 3)) {
+    const next = [...parts, `${n} ${shortKind(type)}`].join(" · ");
+    if (parts.length && next.length > 30) break;
+    parts.push(`${n} ${shortKind(type)}`);
+  }
+  return clip(parts.join(" · "), 30);
+}
+
 function renderNode(item) {
   const { node, x, y, w, h } = item;
   const tech = nodeTech(node);
@@ -1070,8 +1080,7 @@ function renderNode(item) {
   );
   if (node.cluster) {
     tip.textContent = `${node.name}\n${node.kinds.slice(0, 8).map(([type, n]) => `${n} ${type}`).join("\n")}`;
-    const summary = node.kinds.slice(0, 3).map(([type, n]) => `${n} ${shortKind(type)}`).join(" · ");
-    group.append(svgText("node-mix", x + 12, y + 86, clip(summary, 27)));
+    group.append(svgText("node-mix", x + 12, y + 86, mixSummary(node.kinds)));
     let offset = x + 12;
     for (const [category, n] of node.categories) {
       const width = ((w - 24) * n) / node.count;
