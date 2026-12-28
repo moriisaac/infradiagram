@@ -1,0 +1,133 @@
+:root {
+  --ink: #1c2421;
+  --muted: #5c675f;
+  --line: #d5ddd6;
+  --paper: #f4f1ea;
+  --panel: #fffdf8;
+  --accent: #0f6b5c;
+  --accent-ink: #ffffff;
+  --warn: #8a4b08;
+  --error: #8d1f1f;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+header, main {
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+header {
+  padding: 28px 0 8px;
+}
+
+h1, h2, h3 { margin: 0 0 8px; font-weight: 600; }
+h1 { font-size: 2rem; }
+header p, .status { color: var(--muted); }
+
+main {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0 40px;
+}
+
+.panel {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.samples, .actions, .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+button, select, input, textarea {
+  font: inherit;
+}
+
+button {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+label, .file-label {
+  display: block;
+  margin-top: 10px;
+  font-size: 0.95rem;
+}
+
+input[type="text"], select, textarea {
+  width: 100%;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: white;
+}
+
+.file-list, .resources {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+
+.file-list li, .resources li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.diagram {
+  max-width: 100%;
+  overflow: auto;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  min-height: 220px;
+}
+
+.diagram svg {
+  max-width: none;
+  min-width: 680px;
+  height: auto;
+}
+
+.warnings {
+  color: var(--warn);
+  margin-top: 12px;
+}
+
+.status.error { color: var(--error); }
+
+@media (max-width: 800px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  header, main { width: min(1120px, calc(100% - 20px)); }
+}

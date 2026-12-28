@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from infragraph.project import ProjectError, build_graph, normalize_files, read_path
+from infragraph.render import render
+from infragraph.render.json_out import to_dict
+from infragraph.style import Style, load_style
+
+STATIC = Path(__file__).resolve().parent / "static"
+MAX_FILES = 40
+MAX_FILE_BYTES = 200_000
+MAX_TOTAL_BYTES = 1_500_000
+
+app = FastAPI(title="InfraGraph")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+class FileIn(BaseModel):
+    path: str
+    content: str
+
+
+class RenderIn(BaseModel):
+    files: list[FileIn] = Field(default_factory=list)
+    group_by: str | None = None
+    style: str | None = None
+    format: str = "mermaid"
+
+
+def _examples_dir() -> Path:
+    here = Path(__file__).resolve()
+    for candidate in (here.parents[2] / "examples", Path.cwd() / "examples"):
+        if candidate.is_dir():
+            return candidate
+    raise HTTPException(status_code=500, detail="examples directory is missing")
+
+
+SAMPLES = {
+    "terraform-web": "Terraform web app",
+    "cloudformation-api": "CloudFormation API stack",
+    "kustomize-shop": "Kustomize shop overlay",
+}
+
+
+def _check_site(request: Request) -> None:
+    site = request.headers.get("sec-fetch-site")
+    if site and site not in {"same-origin", "none"}:
+        raise HTTPException(status_code=403, detail="cross-site request blocked")
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/samples")
+def list_samples() -> dict:
+    return {"samples": [{"id": key, "label": label} for key, label in SAMPLES.items()]}
+
+
+@app.get("/api/samples/{sample_id}")
+def get_sample(sample_id: str) -> dict:
+    if sample_id not in SAMPLES:
+        raise HTTPException(status_code=404, detail="unknown sample")
+    folder = _examples_dir() / sample_id
+    if not folder.is_dir():
+        raise HTTPException(status_code=404, detail="sample files are missing")
+    files = read_path(folder)
+    return {
+        "id": sample_id,
+        "label": SAMPLES[sample_id],
+        "files": [{"path": path, "content": content} for path, content in files.items()],
+    }
+
+
+@app.post("/api/render")
+def api_render(payload: RenderIn, request: Request) -> dict:
+    _check_site(request)
+    if not payload.files:
+        raise HTTPException(status_code=400, detail="add at least one file")
+    if len(payload.files) > MAX_FILES:
+        raise HTTPException(status_code=413, detail=f"at most {MAX_FILES} files")
+
+    files: dict[str, str] = {}
+    total = 0
+    for item in payload.files:
+        raw = item.content.encode("utf-8")
+        if len(raw) > MAX_FILE_BYTES:
+            raise HTTPException(status_code=413, detail=f"{item.path} is too large")
+        total += len(raw)
+        if total > MAX_TOTAL_BYTES:
+            raise HTTPException(status_code=413, detail="upload is too large")
+        files[item.path] = item.content
+
+    files = normalize_files(files)
+    style = None
+    if payload.style:
+        try:
+            style = load_style(payload.style)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"style file: {exc}") from exc
+
+    try:
+        graph = build_graph(files, style=style or Style(), group_by=payload.group_by or None)
+        diagram = render(graph, payload.format if payload.format in {"mermaid", "dot", "json"} else "mermaid")
+    except (ProjectError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    data = to_dict(graph)
+    data["mermaid"] = render(graph, "mermaid")
+    data["dot"] = render(graph, "dot")
+    data["output"] = diagram
+    return data

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InfraGraph</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230f6b5c'/></svg>">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>InfraGraph</h1>
+      <p>Read Terraform, CloudFormation, or Kustomize and draw the resources and the links between them.</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Input</h2>
+      <div class="samples" id="samples"></div>
+
+      <label class="file-label">
+        Add files
+        <input id="file-input" type="file" multiple>
+      </label>
+      <label class="file-label">
+        Add a folder
+        <input id="folder-input" type="file" webkitdirectory multiple>
+      </label>
+
+      <label for="paste-name">File name</label>
+      <input id="paste-name" type="text" placeholder="main.tf" value="main.tf">
+      <label for="paste">Paste file contents</label>
+      <textarea id="paste" rows="8" placeholder="resource &quot;aws_vpc&quot; &quot;main&quot; { ... }"></textarea>
+      <button type="button" id="add-paste">Add pasted file</button>
+
+      <div class="controls">
+        <label for="group-by">Group by</label>
+        <select id="group-by">
+          <option value="">None</option>
+          <option value="folder">Folder</option>
+          <option value="tag:Name">Tag Name</option>
+          <option value="tag:app">Tag app</option>
+        </select>
+      </div>
+
+      <ul id="file-list" class="file-list"></ul>
+      <div class="actions">
+        <button type="button" id="draw">Draw diagram</button>
+        <button type="button" id="clear" class="secondary">Clear</button>
+      </div>
+    </section>
+
+    <section class="panel result">
+      <h2>Diagram</h2>
+      <p id="status" class="status">Load a sample or add files to draw a diagram.</p>
+      <div id="diagram" class="diagram" hidden></div>
+      <div id="warnings" class="warnings" hidden></div>
+      <h3 id="resources-heading" hidden>Resources</h3>
+      <ul id="resources" class="resources"></ul>
+      <div class="actions" id="export-actions" hidden>
+        <button type="button" id="copy-mermaid">Copy Mermaid</button>
+        <button type="button" id="download-mermaid" class="secondary">Download Mermaid</button>
+        <button type="button" id="download-dot" class="secondary">Download DOT</button>
+      </div>
+      <pre id="mermaid-source" hidden></pre>
+    </section>
+  </main>
+
+  <script src="/static/mermaid.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
