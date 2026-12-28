@@ -59,8 +59,7 @@ h1, h2, h3, .brand h1 {
   letter-spacing: -0.03em;
 }
 
-.brand p, .top-note, .status { color: var(--muted); margin: 2px 0 0; }
-.top-note { margin: 0; font-size: 0.92rem; }
+.brand p, .status { color: var(--muted); margin: 2px 0 0; }
 
 main {
   display: grid;
@@ -234,7 +233,6 @@ input[type="text"], select, textarea {
 
 @media (max-width: 860px) {
   .top { display: block; padding: 16px; }
-  .top-note { margin-top: 8px; }
   main { grid-template-columns: minmax(0, 1fr); }
   .rail { border-right: 0; border-bottom: 1px solid var(--line); }
 }
