@@ -12,6 +12,18 @@ Output is Mermaid by default, so you can paste the diagram into Markdown. Graphv
 
 ## Install
 
+The command is `infradiagram`. `infragraph` on PyPI is a different project.
+
+Once this package is published:
+
+```bash
+pipx install infradiagram
+# or
+uv tool install infradiagram
+```
+
+From a checkout, for development:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -21,10 +33,11 @@ pip install -e ".[dev]"
 ## CLI
 
 ```bash
-infragraph render examples/terraform-web
-infragraph render examples/cloudformation-api --format dot
-infragraph render examples/kustomize-shop --format json
-infragraph render examples/terraform-web --group-by tag:Name
+infradiagram render examples/terraform-web
+infradiagram render examples/cloudformation-api --format dot
+infradiagram render examples/kustomize-shop --format json
+infradiagram render examples/terraform-web --group-by tag:Name
+infradiagram render .
 ```
 
 Optional style file:
@@ -37,13 +50,13 @@ group_by: folder
 ```
 
 ```bash
-infragraph render examples/terraform-web --style style.yaml -o shop.mmd
+infradiagram render examples/terraform-web --style style.yaml -o shop.mmd
 ```
 
 ## Web UI
 
 ```bash
-infragraph serve
+infradiagram serve
 ```
 
 Open `http://127.0.0.1:43147`. Load a sample, upload files, or paste a manifest, then copy the Mermaid or download DOT.
