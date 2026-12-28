@@ -111,6 +111,16 @@ jobs:
           path: infra
 ```
 
+## Service view
+
+The service view folds each Kubernetes workload and the resources around it into one card, hides boilerplate such as service accounts and IAM attachments, and links services that call each other through environment variables.
+
+```bash
+infradiagram draw ./infra --view services -o services.svg
+```
+
+Set `view: services` in `.infradiagram.yml` to make it the default, or pick Services in the web UI.
+
 ## Repository settings
 
 Commit a `.infradiagram.yml` at the root of your repository so everyone gets the same diagram. The CLI looks for it in the target folder and its parents, up to the repository root. The web UI uses it when the folder you load contains one.
