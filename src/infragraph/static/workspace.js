@@ -54,6 +54,7 @@ let samplesOpen = false;
 let repoConfig = null;
 let layoutDirection = "LR";
 let redacted = false;
+let showChecks = true;
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -561,7 +562,7 @@ const FALLBACK_SAMPLES = [
   { id: "kustomize-shop", label: "Kustomize shop overlay", detail: "A deployment, service, config map, and secret.", tech: "K8S" },
 ];
 
-const API_VERSION = 4;
+const API_VERSION = 5;
 const STALE = "The running server is older than this page. Stop infradiagram serve and start it again.";
 
 async function loadSamples() {
@@ -832,6 +833,13 @@ function showDetail(node, edges) {
     const field = el("div");
     field.append(el("span", "detail-key", `Includes ${noun(node.members.length, "resource")}`));
     for (const member of node.members) field.append(el("span", "detail-val detail-copy", member));
+    body.append(field);
+  }
+  const findings = findingsFor(node);
+  if (findings.length) {
+    const field = el("div");
+    field.append(el("span", "detail-key", "Checks"));
+    for (const finding of findings) field.append(el("span", `detail-val detail-copy finding ${finding.severity}`, finding.message));
     body.append(field);
   }
   const tags = Object.entries(node.tags || {});
@@ -1186,6 +1194,10 @@ function mixSummary(kinds) {
   return clip(parts.join(" · "), 30);
 }
 
+function findingsFor(node) {
+  return (node.copies || [node]).flatMap((copy) => copy.findings || []).filter((f, i, all) => all.findIndex((o) => o.rule === f.rule && o.message === f.message) === i);
+}
+
 function nodeSubtitle(node) {
   if (node.cluster) return noun(node.count, "resource");
   if (node.members) return node.owner ? `${node.owner} · ${noun(node.members.length, "resource")}` : noun(node.members.length, "resource");
@@ -1223,6 +1235,16 @@ function renderNode(item) {
   }
   if (!node.cluster) {
     group.append(svgEl("circle", { class: "kind-dot", cx: x + w - 12 - kind.length * 6 - 7, cy: y + 20.5, r: 3, fill: categoryColor(node.category) }));
+  }
+  if (showChecks && !node.cluster) {
+    const severities = findingsFor(node).map((f) => f.severity);
+    const worst = severities.includes("error") ? "error" : severities.includes("warning") ? "warning" : null;
+    if (worst) {
+      group.append(
+        svgEl("circle", { class: `check-mark ${worst}`, cx: x + w - 4, cy: y + 4, r: 8 }),
+        svgText("check-mark-text", x + w - 4, y + 8, "!", { "text-anchor": "middle" }),
+      );
+    }
   }
   if (copies > 1) {
     const label = `×${copies}`;
@@ -1774,6 +1796,21 @@ document.getElementById("cluster-back").addEventListener("click", async () => {
   const previous = clusterTrail.pop();
   syncClusterBack();
   if (previous) await renderGraph(previous.view);
+});
+document.getElementById("checks-toggle").addEventListener("click", async (event) => {
+  showChecks = !showChecks;
+  event.currentTarget.setAttribute("aria-pressed", String(showChecks));
+  if (!lastGraph) return;
+  const keep = { ...view };
+  const selected = selectedId;
+  await renderGraph(lastGraph);
+  view = keep;
+  const svg = diagramEl.querySelector("svg");
+  applyView(svg);
+  if (selected) {
+    selectedId = selected;
+    paintSelection(svg);
+  }
 });
 for (const id of ["group-by", "view"]) {
   document.getElementById(id).addEventListener("change", () => {

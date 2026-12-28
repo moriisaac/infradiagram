@@ -9,7 +9,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from infragraph.config import VIEWS, Config, load_config
+from infragraph.checks import run_checks
+from infragraph.config import MASK, VIEWS, Config, load_config
 from infragraph.grouping import category_for, scopes_for
 from infragraph.ingest import normalize_path, saw_git
 from infragraph.project import ProjectError, build_graph, normalize_files, read_path, select_files
@@ -24,7 +25,7 @@ MAX_SCANNED_FILES = 30_000
 MAX_FILE_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 32_000_000
 
-API_VERSION = 4
+API_VERSION = 5
 ASSET = re.compile(r'"/static/([\w.-]+\.(?:css|js))"')
 
 app = FastAPI(title="infradiagram")
@@ -195,6 +196,12 @@ def api_render(payload: RenderIn, request: Request) -> dict:
             config.group_by = None
             payload.group_by = None
         graph = build_graph(files, style=style or Style(), group_by=payload.group_by or None, config=config)
+        findings: dict[str, list[dict]] = {}
+        for finding in run_checks(graph, config.disable_checks):
+            message = finding.message
+            for pattern in config.redact_patterns:
+                message = pattern.sub(MASK, message)
+            findings.setdefault(finding.node, []).append({"rule": finding.rule, "severity": finding.severity, "message": message})
         lens = payload.view or config.view
         if lens not in VIEWS:
             raise ValueError("view must be resources or services")
@@ -212,6 +219,12 @@ def api_render(payload: RenderIn, request: Request) -> dict:
         node["scope"] = scopes[node["id"]]
         if source.provider == "service":
             node["owner"] = owner_of(source)
+            ids = source.body.get("ids", [])
+        else:
+            ids = [source.id]
+        found = [f for i in ids for f in findings.get(i, [])]
+        if found:
+            node["findings"] = found
     data["api"] = API_VERSION
     data["direction"] = config.direction
     data["redacted"] = bool(config.redact_tags or config.redact_patterns)

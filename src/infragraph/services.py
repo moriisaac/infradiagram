@@ -128,7 +128,7 @@ def service_view(graph: Graph) -> Graph:
         status = statuses.pop() if len(statuses) == 1 else "modified"
         view.add_node(Node(
             key, "service", key.removeprefix("service:"), "service", lead.source, lead.group, tags,
-            {"members": [n.label() for n in group], "lead": lead.id}, status,
+            {"members": [n.label() for n in group], "lead": lead.id, "ids": [n.id for n in group]}, status,
         ))
 
     for e in graph.edges:

@@ -567,6 +567,12 @@ html.dark .diagram .node:hover .card { stroke: #475569; }
 .diagram .node-name { font-family: var(--sans); font-size: 12px; font-weight: 600; fill: var(--text); }
 .diagram .node-mix { font-family: var(--mono); font-size: 10px; fill: var(--label); }
 .diagram .node rect.mix { stroke: none; }
+.diagram .check-mark.error { fill: #a0504a; }
+.diagram .check-mark.warning { fill: #a07a3c; }
+.diagram .check-mark-text { font-family: var(--sans); font-size: 11px; font-weight: 700; fill: #fff; }
+.finding { padding-left: 8px; border-left: 2px solid var(--faint); }
+.finding.error { border-left-color: #a0504a; }
+.finding.warning { border-left-color: #a07a3c; }
 html.dark .diagram .kind-dot, html.dark .diagram .node rect.mix { filter: brightness(1.45); }
 .diagram .edge-count { font-family: var(--mono); font-size: 11px; font-weight: 600; fill: var(--body); paint-order: stroke; stroke: var(--canvas); stroke-width: 4px; }
 .diagram .node-type { font-family: var(--mono); font-size: 10.5px; fill: var(--muted); }

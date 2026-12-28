@@ -75,3 +75,15 @@ def test_cli_check(tmp_path):
     (tmp_path / ".infradiagram.yml").write_text("checks:\n  disable: [public-database]\n")
     assert runner.invoke(app, ["check", str(tmp_path)]).exit_code == 0
     assert runner.invoke(app, ["check", str(tmp_path), "-f", "xml"]).exit_code == 2
+
+
+def test_api_includes_findings():
+    from fastapi.testclient import TestClient
+
+    from infragraph.web import app
+
+    files = [{"path": "a.yaml", "content": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n    - name: c\n      image: nginx:1.0\n"}]
+    client = TestClient(app)
+    for view in ("resources", "services"):
+        body = client.post("/api/render", json={"files": files, "view": view}).json()
+        assert {f["rule"] for f in body["nodes"][0]["findings"]} == {"missing-limits", "missing-probe"}
