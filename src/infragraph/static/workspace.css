@@ -562,13 +562,37 @@ html.dark .diagram .node:hover .card { stroke: #475569; }
 .diagram .node-kind { font-family: var(--mono); font-size: 10px; fill: var(--faint); }
 .diagram .node-name { font-family: var(--sans); font-size: 12px; font-weight: 600; fill: var(--text); }
 .diagram .node-type { font-family: var(--mono); font-size: 10.5px; fill: var(--muted); }
-.diagram .edge { fill: none; stroke: #cbd5e1; stroke-width: 1.5; stroke-dasharray: 4 4; animation: dashFlow 1.2s linear infinite; }
-html.dark .diagram .edge { stroke: #475569; }
-.diagram .edge.active { stroke: var(--accent); }
-.diagram .edge.dim { opacity: 0.25; }
-.diagram .arrow { fill: none; stroke: #cbd5e1; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-html.dark .diagram .arrow { stroke: #475569; }
-@keyframes dashFlow { to { stroke-dashoffset: -16; } }
+.edge, .arrow { --edge: #94a3b8; fill: none; stroke: var(--edge); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+html.dark .edge, html.dark .arrow { --edge: #64748b; }
+.edge.traffic, .arrow.traffic { --edge: #3b82f6; }
+.edge.scaling, .arrow.scaling { --edge: #f59e0b; }
+.edge.identity, .arrow.identity { --edge: #64748b; }
+html.dark .edge.identity, html.dark .arrow.identity { --edge: #94a3b8; }
+.edge.scaling { stroke-dasharray: 6 4; }
+.edge.identity { stroke-dasharray: 1 4; stroke-width: 2; }
+.edge.reference { stroke-dasharray: 4 4; }
+.edge.depends_on { stroke-dasharray: 8 4 2 4; }
+.edge.active, .arrow.active { --edge: var(--accent); stroke-width: 2.25; }
+.diagram .edge.dim { opacity: 0.12; }
+.legend {
+  position: absolute;
+  right: 16px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--label);
+  font-size: 11px;
+  line-height: 14px;
+  box-shadow: var(--shadow-sm);
+  z-index: 20;
+  pointer-events: none;
+}
+.legend-item { display: flex; align-items: center; gap: 6px; }
 .diagram .group .box { fill: rgba(255, 255, 255, 0.5); stroke: #cbd5e1; stroke-dasharray: 4 3; }
 html.dark .diagram .group .box { fill: rgba(15, 23, 42, 0.4); stroke: #334155; }
 .diagram .group .tag { fill: var(--chip); stroke: var(--line); }
@@ -576,7 +600,6 @@ html.dark .diagram .group .tag { stroke: #334155; }
 .diagram .group text { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.05em; fill: var(--label); }
 html.dark .diagram .group text { fill: #cbd5e1; }
 .diagram.lod-low .node-kind, .diagram.lod-low .node-type, .diagram.lod-low .pill-text { display: none; }
-.diagram.large .edge { animation: none; }
 .diagram.large .node .card { filter: none; }
 .diagram .node:focus { outline: none; }
 .diagram .node:focus-visible .card { stroke: var(--accent); stroke-width: 2; }
@@ -769,6 +792,7 @@ html.dark .status .ok { color: #059669; }
   .detail { top: auto; bottom: 72px; max-height: 50%; }
   .canvas.inspecting .status { bottom: auto; top: 16px; left: 16px; right: 100px; transform: none; animation: none; }
   .warnings { max-width: calc(100% - 32px); bottom: 72px; }
+  .legend { display: none; }
 }
 @media (max-width: 639px) {
   .diagram-name { display: none; }
@@ -778,5 +802,5 @@ html.dark .status .ok { color: #059669; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rail, .face { transition: none; }
-  .diagram .edge, .status { animation: none; }
+  .status { animation: none; }
 }

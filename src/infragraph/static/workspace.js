@@ -1034,6 +1034,33 @@ function renderNode(item) {
   return group;
 }
 
+const EDGE_KINDS = {
+  traffic: "Traffic",
+  scaling: "Scaling",
+  identity: "Identity",
+  reference: "Reference",
+  depends_on: "Depends on",
+};
+
+function edgeKind(kind) {
+  if (kind === "selector") return "traffic";
+  return kind in EDGE_KINDS ? kind : "reference";
+}
+
+function paintLegend(kinds) {
+  const legend = document.getElementById("legend");
+  legend.innerHTML = "";
+  for (const [kind, label] of Object.entries(EDGE_KINDS)) {
+    if (!kinds.has(kind)) continue;
+    const item = el("span", "legend-item");
+    const line = svgEl("svg", { width: 22, height: 8, "aria-hidden": "true" });
+    line.append(svgEl("path", { class: `edge ${kind}`, d: "M1 4h20" }));
+    item.append(line, label);
+    legend.append(item);
+  }
+  legend.hidden = kinds.size === 0;
+}
+
 let renderToken = 0;
 
 async function renderGraph(data) {
@@ -1049,9 +1076,11 @@ async function renderGraph(data) {
 
   const svg = svgEl("svg", { role: "group", "aria-label": "Infrastructure diagram" });
   const defs = svgEl("defs");
-  const marker = svgEl("marker", { id: "arrow", viewBox: "0 0 10 12", refX: 8, refY: 6, markerWidth: 10, markerHeight: 12, markerUnits: "userSpaceOnUse", orient: "auto" });
-  marker.append(svgEl("path", { class: "arrow", d: "M3 1l5 5-5 5" }));
-  defs.append(marker);
+  for (const kind of [...Object.keys(EDGE_KINDS), "active"]) {
+    const marker = svgEl("marker", { id: `arrow-${kind}`, viewBox: "0 0 10 12", refX: 8, refY: 6, markerWidth: 10, markerHeight: 12, markerUnits: "userSpaceOnUse", orient: "auto" });
+    marker.append(svgEl("path", { class: `arrow ${kind}`, d: "M3 1l5 5-5 5" }));
+    defs.append(marker);
+  }
   svg.append(defs);
   const world = svgEl("g", { class: "world" });
 
@@ -1068,16 +1097,22 @@ async function renderGraph(data) {
   }
 
   const seen = new Set();
+  const kinds = new Set();
+  const edgeLayer = svgEl("g", { class: "edges" });
+  world.append(edgeLayer);
   for (const edge of edges) {
     const from = placed[edge.from];
     const to = placed[edge.to];
     const key = `${edge.from}->${edge.to}`;
     if (!from || !to || seen.has(key)) continue;
     seen.add(key);
-    world.append(svgEl("path", {
-      class: edge.kind === "depends_on" ? "edge depends" : "edge",
+    const kind = edgeKind(edge.kind);
+    kinds.add(kind);
+    edgeLayer.append(svgEl("path", {
+      class: `edge ${kind}`,
+      "data-kind": kind,
       d: edgePath(from, to),
-      "marker-end": "url(#arrow)",
+      "marker-end": `url(#arrow-${kind})`,
       "data-from": edge.from,
       "data-to": edge.to,
     }));
@@ -1111,6 +1146,7 @@ async function renderGraph(data) {
   diagramEl.innerHTML = "";
   diagramEl.classList.toggle("large", nodes.length > 120);
   diagramEl.append(svg);
+  paintLegend(kinds);
   diagramEl.hidden = false;
   fitView(svg, width, height);
   showDetail(null, edges);
@@ -1173,6 +1209,7 @@ function resetDiagram() {
   diagramEl.hidden = true;
   diagramEl.innerHTML = "";
   warningsEl.hidden = true;
+  document.getElementById("legend").hidden = true;
   showDetail(null, []);
   mermaidSource.hidden = true;
   syncControls();
