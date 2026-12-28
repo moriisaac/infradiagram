@@ -99,3 +99,13 @@ def test_kubernetes_traffic_scaling_and_identity_links():
     assert ("RoleBinding/web", "ServiceAccount/web", "identity") in edges
     deployment = next(n for n in graph.nodes if n.id == "Deployment/web")
     assert deployment.tags["app"] == "web"
+
+
+def test_categories_cover_kubernetes_kinds():
+    from infragraph.grouping import category_for
+
+    assert category_for("ScaledObject") == "Scaling"
+    assert category_for("ServiceAccount") == "Security"
+    assert category_for("Middleware") == "Network"
+    assert category_for("ReferenceGrant") == "Network"
+    assert category_for("Service") == "Network"
