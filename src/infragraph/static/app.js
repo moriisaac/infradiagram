@@ -2,29 +2,30 @@ const files = new Map();
 const statusEl = document.getElementById("status");
 const diagramEl = document.getElementById("diagram");
 const warningsEl = document.getElementById("warnings");
-const resourcesEl = document.getElementById("resources");
 const fileListEl = document.getElementById("file-list");
 const fileEmptyEl = document.getElementById("file-empty");
-const exportActions = document.getElementById("export-actions");
+const fileCountEl = document.getElementById("file-count");
 const mermaidSource = document.getElementById("mermaid-source");
 const detailEl = document.getElementById("detail");
-const vizTools = document.getElementById("viz-tools");
+const toolbar = document.getElementById("toolbar");
+const emptyState = document.getElementById("empty-state");
+const exportBtn = document.getElementById("export-btn");
+const exportMenu = document.getElementById("export-menu");
+const drawBtn = document.getElementById("draw");
+const canvasEl = document.getElementById("canvas");
+const minimapEl = document.getElementById("minimap");
+const sidebar = document.getElementById("sidebar");
+const backdrop = document.getElementById("backdrop");
 
 let lastMermaid = "";
 let lastDot = "";
 let lastGraph = null;
+let lastLayout = null;
 let view = { x: 0, y: 0, scale: 1 };
 let selectedId = null;
 let drag = null;
 let activeSample = null;
-
-function markSample(id) {
-  activeSample = id;
-  document.querySelectorAll("#samples .sample").forEach((button) => {
-    const on = button.dataset.sample === id;
-    button.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-}
+let diagramTitle = "Untitled diagram";
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -38,51 +39,161 @@ function setStatus(text, isError) {
   if (isError) face("fail");
 }
 
+function techFor(path, content) {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".tf") || lower.endsWith(".tfvars") || lower.endsWith(".hcl")) return "TF";
+  if ((content || "").includes("AWSTemplateFormatVersion") || lower.includes("cloudformation")) return "CFN";
+  if (lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".json")) {
+    if ((content || "").includes("AWSTemplateFormatVersion") || (content || "").includes("Resources:")) return "CFN";
+    return "K8S";
+  }
+  return "TF";
+}
+
+function badgeClass(tech) {
+  if (tech === "CFN") return "cfn";
+  if (tech === "K8S") return "k8s";
+  return "tf";
+}
+
+function syncControls() {
+  fileCountEl.textContent = String(files.size);
+  drawBtn.disabled = files.size === 0;
+  const ready = Boolean(lastGraph);
+  exportBtn.disabled = !ready;
+  toolbar.hidden = !ready;
+  emptyState.hidden = ready;
+  document.getElementById("diagram-title").textContent = diagramTitle;
+}
+
+function markSample(id) {
+  activeSample = id;
+  document.querySelectorAll("#samples .sample").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.sample === id ? "true" : "false");
+  });
+}
+
 function renderFileList() {
   fileListEl.innerHTML = "";
   fileEmptyEl.hidden = files.size > 0;
-  for (const path of files.keys()) {
+  for (const [path, content] of files.entries()) {
     const li = document.createElement("li");
+    const tech = techFor(path, content);
+    const badge = document.createElement("span");
+    badge.className = `badge ${badgeClass(tech)}`;
+    badge.textContent = tech;
     const name = document.createElement("span");
+    name.className = "path";
     name.textContent = path;
+    name.title = path;
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "secondary";
-    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${path}`);
+    remove.textContent = "×";
     remove.addEventListener("click", () => {
       files.delete(path);
+      if (activeSample) markSample(null);
+      diagramTitle = files.size ? "Custom diagram" : "Untitled diagram";
       renderFileList();
     });
-    li.append(name, remove);
+    li.append(badge, name, remove);
     fileListEl.append(li);
   }
+  syncControls();
 }
 
 function addFile(path, content) {
   const clean = path.replace(/\\/g, "/").split("/").filter((part) => part && part !== "." && part !== "..").join("/");
   if (!clean) return;
   files.set(clean, content);
-  markSample(null);
   renderFileList();
 }
 
-function setPickerStatus(id, text) {
-  const status = document.getElementById(id);
-  if (status) status.textContent = text;
-}
-
-async function readInput(input, useRelative, statusId) {
-  const chosen = Array.from(input.files || []);
+async function readChosen(fileList, useRelative) {
+  const chosen = Array.from(fileList || []);
   for (const file of chosen) {
     const path = useRelative && file.webkitRelativePath ? file.webkitRelativePath : file.name;
     addFile(path, await file.text());
   }
   if (chosen.length) {
-    const noun = chosen.length === 1 ? "file" : "files";
-    setPickerStatus(statusId, `${chosen.length} ${noun} added`);
+    markSample(null);
+    diagramTitle = "Custom diagram";
+    syncControls();
     face("listen");
+    setStatus(chosen.length === 1 ? "Added 1 file." : `Added ${chosen.length} files.`, false);
   }
-  input.value = "";
+}
+
+function readDirectory(entry, prefix) {
+  return new Promise((resolve, reject) => {
+    const reader = entry.createReader();
+    const collected = [];
+    const next = () => {
+      reader.readEntries(async (batch) => {
+        if (!batch.length) {
+          try {
+            for (const child of collected) await readEntry(child, prefix);
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+          return;
+        }
+        collected.push(...batch);
+        next();
+      }, reject);
+    };
+    next();
+  });
+}
+
+function readEntry(entry, prefix) {
+  if (entry.isFile) {
+    return new Promise((resolve, reject) => {
+      entry.file(async (file) => {
+        try {
+          addFile(prefix + file.name, await file.text());
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      }, reject);
+    });
+  }
+  if (entry.isDirectory) return readDirectory(entry, `${prefix}${entry.name}/`);
+  return Promise.resolve();
+}
+
+async function readDrop(dataTransfer) {
+  const items = Array.from(dataTransfer.items || []);
+  const entries = items.map((item) => item.webkitGetAsEntry && item.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) {
+    for (const entry of entries) await readEntry(entry, "");
+    markSample(null);
+    diagramTitle = "Custom diagram";
+    syncControls();
+    face("listen");
+    setStatus("Files added.", false);
+    return;
+  }
+  await readChosen(dataTransfer.files, false);
+}
+
+async function loadSample(id) {
+  setStatus("Loading sample…", false);
+  face("listen");
+  const sampleRes = await fetch(`/api/samples/${id}`);
+  if (!sampleRes.ok) {
+    setStatus("Could not load that sample.", true);
+    return;
+  }
+  const payload = await sampleRes.json();
+  files.clear();
+  for (const file of payload.files) addFile(file.path, file.content);
+  markSample(id);
+  diagramTitle = payload.label || "Sample";
+  closeSidebar();
+  await draw();
 }
 
 async function loadSamples() {
@@ -98,26 +209,12 @@ async function loadSamples() {
     const name = document.createElement("span");
     name.className = "sample-name";
     name.textContent = sample.label;
-    const detail = document.createElement("span");
-    detail.className = "sample-detail";
-    detail.textContent = sample.detail || "";
-    button.append(name, detail);
-    button.addEventListener("click", async () => {
-      setStatus("Loading sample…", false);
-      face("listen");
-      button.disabled = true;
-      const sampleRes = await fetch(`/api/samples/${sample.id}`);
-      button.disabled = false;
-      if (!sampleRes.ok) {
-        setStatus("Could not load that sample.", true);
-        return;
-      }
-      const payload = await sampleRes.json();
-      files.clear();
-      for (const file of payload.files) addFile(file.path, file.content);
-      markSample(sample.id);
-      await draw();
-    });
+    const badge = document.createElement("span");
+    badge.className = `badge ${badgeClass(sample.tech)}`;
+    badge.textContent = sample.tech;
+    button.append(name, badge);
+    button.title = sample.detail || sample.label;
+    button.addEventListener("click", () => loadSample(sample.id));
     box.append(button);
   }
 }
@@ -199,18 +296,23 @@ function neighbors(id, edges) {
   return set;
 }
 
+function updateZoomReadout() {
+  document.getElementById("zoom-readout").textContent = `${Math.round(view.scale * 100)}%`;
+}
+
 function applyView(svg) {
   const world = svg.querySelector(".world");
   if (world) world.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.scale})`);
+  updateZoomReadout();
+  if (!minimapEl.hidden) paintMinimap();
 }
 
 function fitView(svg, width, height) {
   const box = diagramEl.getBoundingClientRect();
-  const scale = Math.min((box.width - 24) / width, (box.height - 24) / height, 1.2);
-  // Keep labels readable. A wide diagram can be panned instead of shrunk.
-  view.scale = Math.max(1.15, scale || 1);
-  view.x = 16;
-  view.y = 16;
+  const scale = Math.min((box.width - 48) / width, (box.height - 96) / height, 1.2);
+  view.scale = Math.max(0.55, Math.min(1.35, scale || 1));
+  view.x = 24;
+  view.y = 24;
   applyView(svg);
 }
 
@@ -258,12 +360,29 @@ function paintSelection(svg) {
   showDetail(node, lastGraph.edges || []);
 }
 
+function paintMinimap() {
+  if (!lastLayout) return;
+  const svg = svgEl("svg", { viewBox: `0 0 ${lastLayout.width} ${lastLayout.height}` });
+  for (const item of Object.values(lastLayout.placed)) {
+    svg.append(svgEl("rect", {
+      x: item.x,
+      y: item.y,
+      width: item.w,
+      height: item.h,
+      fill: "#94a3b8",
+    }));
+  }
+  minimapEl.innerHTML = "";
+  minimapEl.append(svg);
+}
+
 function renderGraph(data) {
   lastGraph = data;
   selectedId = null;
   const nodes = data.nodes || [];
   const edges = data.edges || [];
-  const { placed, width, height } = layoutGraph(nodes, edges);
+  lastLayout = layoutGraph(nodes, edges);
+  const { placed, width, height } = lastLayout;
 
   const svg = svgEl("svg", { role: "img", "aria-label": "Infrastructure diagram" });
   const world = svgEl("g", { class: "world" });
@@ -295,13 +414,12 @@ function renderGraph(data) {
     const x2 = to.x;
     const y2 = to.y + to.h / 2;
     const mid = (x1 + x2) / 2;
-    const path = svgEl("path", {
+    world.append(svgEl("path", {
       class: edge.kind === "depends_on" ? "edge depends" : "edge",
       d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`,
       "data-from": edge.from,
       "data-to": edge.to,
-    });
-    world.append(path);
+    }));
   }
 
   for (const item of Object.values(placed)) {
@@ -322,9 +440,9 @@ function renderGraph(data) {
   diagramEl.innerHTML = "";
   diagramEl.append(svg);
   diagramEl.hidden = false;
-  vizTools.hidden = false;
   fitView(svg, width, height);
   showDetail(null, edges);
+  syncControls();
 
   svg.addEventListener("click", () => {
     selectedId = null;
@@ -362,6 +480,19 @@ function bindCanvas() {
   }, { passive: false });
 }
 
+function resetDiagram() {
+  lastGraph = null;
+  lastLayout = null;
+  diagramEl.hidden = true;
+  diagramEl.innerHTML = "";
+  warningsEl.hidden = true;
+  detailEl.hidden = true;
+  minimapEl.hidden = true;
+  document.getElementById("map-toggle").setAttribute("aria-pressed", "false");
+  mermaidSource.hidden = true;
+  syncControls();
+}
+
 async function draw() {
   if (files.size === 0) {
     setStatus("Add a file or load a sample first.", true);
@@ -371,11 +502,7 @@ async function draw() {
   face("work");
   diagramEl.hidden = true;
   warningsEl.hidden = true;
-  exportActions.hidden = true;
-  vizTools.hidden = true;
   detailEl.hidden = true;
-  document.getElementById("resources-heading").hidden = true;
-  resourcesEl.innerHTML = "";
 
   const body = {
     files: Array.from(files.entries()).map(([path, content]) => ({ path, content })),
@@ -418,23 +545,10 @@ async function draw() {
     warningsEl.hidden = false;
     warningsEl.textContent = data.warnings.join(" ");
   }
-
-  document.getElementById("resources-heading").hidden = false;
-  for (const node of data.nodes || []) {
-    const li = document.createElement("li");
-    li.textContent = `${node.label}  ${node.source}`;
-    li.addEventListener("click", () => {
-      selectedId = node.id;
-      const svg = diagramEl.querySelector("svg");
-      if (svg) paintSelection(svg);
-    });
-    resourcesEl.append(li);
-  }
-  exportActions.hidden = false;
 }
 
-function download(filename, text) {
-  const blob = new Blob([text], { type: "text/plain" });
+function download(filename, text, type) {
+  const blob = new Blob([text], { type: type || "text/plain" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -443,8 +557,93 @@ function download(filename, text) {
   URL.revokeObjectURL(url);
 }
 
-document.getElementById("file-input").addEventListener("change", (event) => readInput(event.target, false, "file-status"));
-document.getElementById("folder-input").addEventListener("change", (event) => readInput(event.target, true, "folder-status"));
+function diagramSvgText() {
+  const svg = diagramEl.querySelector("svg");
+  if (!svg || !lastLayout) return "";
+  const clone = svg.cloneNode(true);
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", String(lastLayout.width));
+  clone.setAttribute("height", String(lastLayout.height));
+  const world = clone.querySelector(".world");
+  if (world) world.removeAttribute("transform");
+  return new XMLSerializer().serializeToString(clone);
+}
+
+function exportPng() {
+  const text = diagramSvgText();
+  if (!text) return;
+  const image = new Image();
+  const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+  image.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = lastLayout.width * 2;
+    canvas.height = lastLayout.height * 2;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim() || "#f8fafc";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const pngUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = pngUrl;
+      link.download = "infradiagram.png";
+      link.click();
+      URL.revokeObjectURL(pngUrl);
+    });
+    URL.revokeObjectURL(url);
+  };
+  image.src = url;
+}
+
+function closeSidebar() {
+  sidebar.classList.remove("open");
+  backdrop.hidden = true;
+  document.getElementById("menu-btn").setAttribute("aria-expanded", "false");
+}
+
+function setTab(which) {
+  const upload = which === "upload";
+  document.getElementById("tab-upload").setAttribute("aria-selected", upload ? "true" : "false");
+  document.getElementById("tab-paste").setAttribute("aria-selected", upload ? "false" : "true");
+  document.getElementById("panel-upload").hidden = !upload;
+  document.getElementById("panel-paste").hidden = upload;
+}
+
+function applyTheme(theme) {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  document.getElementById("theme-toggle").setAttribute("aria-label", theme === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  localStorage.setItem("infradiagram-theme", theme);
+}
+
+document.getElementById("browse-files").addEventListener("click", () => document.getElementById("file-input").click());
+document.getElementById("browse-folder").addEventListener("click", () => document.getElementById("folder-input").click());
+document.getElementById("file-input").addEventListener("change", (event) => {
+  readChosen(event.target.files, false);
+  event.target.value = "";
+});
+document.getElementById("folder-input").addEventListener("change", (event) => {
+  readChosen(event.target.files, true);
+  event.target.value = "";
+});
+
+const dropzone = document.getElementById("dropzone");
+["dragenter", "dragover"].forEach((name) => {
+  dropzone.addEventListener(name, (event) => {
+    event.preventDefault();
+    dropzone.classList.add("over");
+  });
+});
+["dragleave", "drop"].forEach((name) => {
+  dropzone.addEventListener(name, (event) => {
+    event.preventDefault();
+    dropzone.classList.remove("over");
+  });
+});
+dropzone.addEventListener("drop", (event) => readDrop(event.dataTransfer));
+
+document.getElementById("tab-upload").addEventListener("click", () => setTab("upload"));
+document.getElementById("tab-paste").addEventListener("click", () => setTab("paste"));
 document.getElementById("add-paste").addEventListener("click", () => {
   const name = document.getElementById("paste-name").value.trim() || "main.tf";
   const content = document.getElementById("paste").value;
@@ -453,36 +652,51 @@ document.getElementById("add-paste").addEventListener("click", () => {
     return;
   }
   addFile(name, content);
+  markSample(null);
+  diagramTitle = "Custom diagram";
+  syncControls();
   face("listen");
-  setStatus("File added. Draw the diagram when the list looks right.", false);
+  setStatus("Snippet added. Draw the diagram when the list looks right.", false);
 });
+
 document.getElementById("draw").addEventListener("click", draw);
 document.getElementById("clear").addEventListener("click", () => {
   files.clear();
   markSample(null);
+  diagramTitle = "Untitled diagram";
   renderFileList();
-  setPickerStatus("file-status", "None chosen");
-  setPickerStatus("folder-status", "None chosen");
-  diagramEl.hidden = true;
-  diagramEl.innerHTML = "";
-  warningsEl.hidden = true;
-  resourcesEl.innerHTML = "";
-  exportActions.hidden = true;
-  vizTools.hidden = true;
-  detailEl.hidden = true;
-  document.getElementById("resources-heading").hidden = true;
-  mermaidSource.hidden = true;
-  setStatus("Load a sample or add files to draw a diagram.", false);
+  resetDiagram();
+  statusEl.hidden = true;
   face("idle");
 });
 document.getElementById("group-by").addEventListener("change", () => {
   if (files.size) draw();
 });
-document.getElementById("copy-mermaid").addEventListener("click", async () => {
-  await navigator.clipboard.writeText(lastMermaid);
+
+document.querySelectorAll("[data-sample]").forEach((button) => {
+  button.addEventListener("click", () => loadSample(button.dataset.sample));
 });
-document.getElementById("download-mermaid").addEventListener("click", () => download("infradiagram.mmd", lastMermaid));
-document.getElementById("download-dot").addEventListener("click", () => download("infradiagram.dot", lastDot));
+
+exportBtn.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const open = exportMenu.hidden;
+  exportMenu.hidden = !open;
+  exportBtn.setAttribute("aria-expanded", open ? "true" : "false");
+});
+document.addEventListener("click", () => {
+  exportMenu.hidden = true;
+  exportBtn.setAttribute("aria-expanded", "false");
+});
+exportMenu.addEventListener("click", (event) => {
+  const kind = event.target.dataset.export;
+  if (!kind || !lastGraph) return;
+  if (kind === "svg") download("infradiagram.svg", diagramSvgText(), "image/svg+xml");
+  if (kind === "png") exportPng();
+  if (kind === "json") download("infradiagram.json", JSON.stringify(lastGraph, null, 2), "application/json");
+  if (kind === "mermaid") download("infradiagram.mmd", lastMermaid);
+  if (kind === "dot") download("infradiagram.dot", lastDot);
+});
+
 document.getElementById("zoom-in").addEventListener("click", () => {
   view.scale = Math.min(2.4, view.scale * 1.15);
   const svg = diagramEl.querySelector("svg");
@@ -495,11 +709,36 @@ document.getElementById("zoom-out").addEventListener("click", () => {
 });
 document.getElementById("zoom-fit").addEventListener("click", () => {
   const svg = diagramEl.querySelector("svg");
-  if (!svg || !lastGraph) return;
-  const laid = layoutGraph(lastGraph.nodes || [], lastGraph.edges || []);
-  fitView(svg, laid.width, laid.height);
+  if (!svg || !lastLayout) return;
+  fitView(svg, lastLayout.width, lastLayout.height);
+});
+document.getElementById("relayout").addEventListener("click", () => {
+  if (lastGraph) renderGraph(lastGraph);
+});
+document.getElementById("grid-toggle").addEventListener("click", (event) => {
+  const on = canvasEl.classList.toggle("no-grid") === false;
+  event.currentTarget.setAttribute("aria-pressed", on ? "true" : "false");
+});
+document.getElementById("map-toggle").addEventListener("click", (event) => {
+  minimapEl.hidden = !minimapEl.hidden;
+  event.currentTarget.setAttribute("aria-pressed", minimapEl.hidden ? "false" : "true");
+  if (!minimapEl.hidden) paintMinimap();
 });
 
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  applyTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+});
+document.getElementById("docs-btn").addEventListener("click", () => document.getElementById("docs").showModal());
+document.getElementById("menu-btn").addEventListener("click", () => {
+  const open = !sidebar.classList.contains("open");
+  sidebar.classList.toggle("open", open);
+  backdrop.hidden = !open;
+  document.getElementById("menu-btn").setAttribute("aria-expanded", open ? "true" : "false");
+});
+backdrop.addEventListener("click", closeSidebar);
+
+applyTheme(localStorage.getItem("infradiagram-theme") === "dark" ? "dark" : "light");
 bindCanvas();
 renderFileList();
+syncControls();
 loadSamples().catch(() => setStatus("Samples could not be loaded.", true));

@@ -45,14 +45,17 @@ SAMPLES = {
     "terraform-web": {
         "label": "Terraform web app",
         "detail": "A VPC, a subnet, a security group, a web instance, and an asset bucket.",
+        "tech": "TF",
     },
     "cloudformation-api": {
         "label": "CloudFormation API stack",
         "detail": "A function, the role it assumes, and the bucket it reads.",
+        "tech": "CFN",
     },
     "kustomize-shop": {
         "label": "Kustomize shop overlay",
         "detail": "A deployment, a service, a config map, and a secret.",
+        "tech": "K8S",
     },
 }
 
@@ -72,7 +75,7 @@ def index() -> FileResponse:
 def list_samples() -> dict:
     return {
         "samples": [
-            {"id": key, "label": sample["label"], "detail": sample["detail"]}
+            {"id": key, "label": sample["label"], "detail": sample["detail"], "tech": sample["tech"]}
             for key, sample in SAMPLES.items()
         ]
     }
