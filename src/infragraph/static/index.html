@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>infradiagram</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231b1a17'/><path d='M3 8h4l2-3 2 6 2-3h0' stroke='%23e7c27a' fill='none' stroke-width='1.4'/></svg>">
+  <link rel="preload" href="/static/fonts/IBMPlexSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/IBMPlexSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -27,37 +29,48 @@
         <div class="samples" id="samples"></div>
       </section>
 
-      <div class="pickers">
-        <label class="file-label">
-          Files
-          <input id="file-input" type="file" multiple>
-        </label>
-        <label class="file-label">
-          Folder
-          <input id="folder-input" type="file" webkitdirectory multiple>
-        </label>
-      </div>
+      <section class="rail-block" aria-labelledby="files-heading">
+        <h3 id="files-heading">Your files</h3>
+        <div class="pickers">
+          <label class="picker">
+            <span class="picker-name">Files</span>
+            <span class="picker-action">Choose files</span>
+            <input id="file-input" type="file" multiple>
+            <span class="picker-status" id="file-status">None chosen</span>
+          </label>
+          <label class="picker">
+            <span class="picker-name">Folder</span>
+            <span class="picker-action">Choose a folder</span>
+            <input id="folder-input" type="file" webkitdirectory multiple>
+            <span class="picker-status" id="folder-status">None chosen</span>
+          </label>
+        </div>
 
-      <details class="paste">
-        <summary>Paste one file</summary>
-        <label for="paste-name">File name</label>
-        <input id="paste-name" type="text" placeholder="main.tf" value="main.tf">
-        <label for="paste">Contents</label>
-        <textarea id="paste" rows="7" placeholder="resource &quot;aws_vpc&quot; &quot;main&quot; { ... }"></textarea>
-        <button type="button" id="add-paste">Add pasted file</button>
-      </details>
+        <details class="paste">
+          <summary>Paste one file</summary>
+          <label for="paste-name">File name</label>
+          <input id="paste-name" type="text" placeholder="main.tf" value="main.tf" autocomplete="off">
+          <label for="paste">Contents</label>
+          <textarea id="paste" rows="7" placeholder="resource &quot;aws_vpc&quot; &quot;main&quot; { ... }"></textarea>
+          <button type="button" id="add-paste">Add pasted file</button>
+        </details>
 
-      <label for="group-by">Group by</label>
-      <select id="group-by">
-        <option value="">None</option>
-        <option value="folder">Folder</option>
-        <option value="tag:Name">Tag Name</option>
-        <option value="tag:app">Tag app</option>
-      </select>
+        <p id="file-empty" class="file-empty">No files added yet.</p>
+        <ul id="file-list" class="file-list"></ul>
+      </section>
 
-      <ul id="file-list" class="file-list"></ul>
+      <section class="rail-block">
+        <label for="group-by">Group by</label>
+        <select id="group-by">
+          <option value="">None</option>
+          <option value="folder">Folder</option>
+          <option value="tag:Name">Tag Name</option>
+          <option value="tag:app">Tag app</option>
+        </select>
+      </section>
+
       <div class="actions">
-        <button type="button" id="draw">Draw</button>
+        <button type="button" id="draw">Draw diagram</button>
         <button type="button" id="clear" class="secondary">Clear</button>
       </div>
     </aside>

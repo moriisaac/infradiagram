@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-infragraph = ["static/*"]
+infragraph = ["static/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

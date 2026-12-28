@@ -4,6 +4,7 @@ const diagramEl = document.getElementById("diagram");
 const warningsEl = document.getElementById("warnings");
 const resourcesEl = document.getElementById("resources");
 const fileListEl = document.getElementById("file-list");
+const fileEmptyEl = document.getElementById("file-empty");
 const exportActions = document.getElementById("export-actions");
 const mermaidSource = document.getElementById("mermaid-source");
 const detailEl = document.getElementById("detail");
@@ -39,6 +40,7 @@ function setStatus(text, isError) {
 
 function renderFileList() {
   fileListEl.innerHTML = "";
+  fileEmptyEl.hidden = files.size > 0;
   for (const path of files.keys()) {
     const li = document.createElement("li");
     const name = document.createElement("span");
@@ -64,13 +66,22 @@ function addFile(path, content) {
   renderFileList();
 }
 
-async function readInput(input, useRelative) {
+function setPickerStatus(id, text) {
+  const status = document.getElementById(id);
+  if (status) status.textContent = text;
+}
+
+async function readInput(input, useRelative, statusId) {
   const chosen = Array.from(input.files || []);
   for (const file of chosen) {
     const path = useRelative && file.webkitRelativePath ? file.webkitRelativePath : file.name;
     addFile(path, await file.text());
   }
-  if (chosen.length) face("listen");
+  if (chosen.length) {
+    const noun = chosen.length === 1 ? "file" : "files";
+    setPickerStatus(statusId, `${chosen.length} ${noun} added`);
+    face("listen");
+  }
   input.value = "";
 }
 
@@ -432,8 +443,8 @@ function download(filename, text) {
   URL.revokeObjectURL(url);
 }
 
-document.getElementById("file-input").addEventListener("change", (event) => readInput(event.target, false));
-document.getElementById("folder-input").addEventListener("change", (event) => readInput(event.target, true));
+document.getElementById("file-input").addEventListener("change", (event) => readInput(event.target, false, "file-status"));
+document.getElementById("folder-input").addEventListener("change", (event) => readInput(event.target, true, "folder-status"));
 document.getElementById("add-paste").addEventListener("click", () => {
   const name = document.getElementById("paste-name").value.trim() || "main.tf";
   const content = document.getElementById("paste").value;
@@ -450,6 +461,8 @@ document.getElementById("clear").addEventListener("click", () => {
   files.clear();
   markSample(null);
   renderFileList();
+  setPickerStatus("file-status", "None chosen");
+  setPickerStatus("folder-status", "None chosen");
   diagramEl.hidden = true;
   diagramEl.innerHTML = "";
   warningsEl.hidden = true;
@@ -488,4 +501,5 @@ document.getElementById("zoom-fit").addEventListener("click", () => {
 });
 
 bindCanvas();
+renderFileList();
 loadSamples().catch(() => setStatus("Samples could not be loaded.", true));
