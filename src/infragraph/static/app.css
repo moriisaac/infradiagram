@@ -112,20 +112,31 @@ main {
   min-height: calc(100% - 105px);
 }
 
+@media (min-width: 861px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .rail, .stage {
+    min-height: 0;
+    overflow: auto;
+  }
+}
+
 .rail {
   padding: 24px 20px 0;
   background: var(--rail);
   border-right: 1px solid var(--line);
 }
 
-@media (min-width: 861px) {
-  .rail {
-    position: sticky;
-    top: 0;
-    max-height: 100vh;
-    overflow: auto;
-  }
-}
 
 .stage {
   min-width: 0;
