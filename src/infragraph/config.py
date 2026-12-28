@@ -68,6 +68,8 @@ def _string(data: dict, key: str) -> str | None:
 
 
 def _pattern(value: str) -> re.Pattern:
+    if len(value) > 200:
+        raise ValueError("redact patterns must be 200 characters or fewer")
     try:
         return re.compile(BUILTIN_PATTERNS.get(value, value))
     except re.error as exc:

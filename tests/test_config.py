@@ -56,3 +56,25 @@ def test_redacted_ids_stay_unique_and_connected():
 def test_invalid_config_is_rejected(text):
     with pytest.raises(ValueError):
         load_config(text)
+
+
+def test_api_applies_uploaded_config():
+    from fastapi.testclient import TestClient
+
+    from infragraph.web import app
+
+    client = TestClient(app)
+    config = "ignore: [old]\ngroup_by: type\ndirection: TB\nredact:\n  tags: [team]\n"
+    assert client.post("/api/config", json={"content": config}).json()["direction"] == "TB"
+    assert client.post("/api/config", json={"content": "nope: 1"}).status_code == 400
+    files = [
+        {"path": "repo/main.tf", "content": 'resource "aws_vpc" "main" {\n  tags = { team = "core" }\n}\n'},
+        {"path": "repo/old/main.tf", "content": 'resource "aws_vpc" "old" {}\n'},
+    ]
+    body = client.post("/api/render", json={"files": files, "config": {"path": "repo/.infradiagram.yml", "content": config}}).json()
+    assert [n["name"] for n in body["nodes"]] == ["main"]
+    assert body["nodes"][0]["group"] == "Network"
+    assert body["nodes"][0]["tags"]["team"] == MASK
+    assert body["redacted"] and body["mermaid"].startswith("flowchart TB")
+    body = client.post("/api/render", json={"files": files, "group_by": "none", "config": {"path": "repo/.infradiagram.yml", "content": config}}).json()
+    assert body["nodes"][0]["group"] is None

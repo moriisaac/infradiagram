@@ -89,31 +89,38 @@ function flowColumns(nodes, edges) {
   return columns;
 }
 
-function placeColumns(columns, compact, maxRows) {
-  const gapX = compact ? 32 : 64;
-  const gapY = compact ? 10 : 18;
+function placeColumns(columns, compact, maxRows, direction = "LR") {
+  const vertical = direction === "TB" || direction === "BT";
+  const main = vertical ? NODE_H : NODE_W;
+  const cross = vertical ? NODE_W : NODE_H;
+  const gapMain = (compact ? 32 : 64) - (vertical ? 12 : 0);
+  const gapCross = (compact ? 10 : 18) + (vertical ? 6 : 0);
+  const limit = vertical ? Math.max(2, Math.ceil(maxRows / 2)) : maxRows;
   const blocks = columns.map((members) => {
-    const lanes = Math.ceil(members.length / maxRows);
+    const lanes = Math.ceil(members.length / limit);
     return { members, lanes, rows: Math.ceil(members.length / lanes) };
   });
   const rows = Math.max(1, ...blocks.map((block) => block.rows));
-  const height = rows * NODE_H + (rows - 1) * gapY;
+  const extent = rows * cross + (rows - 1) * gapCross;
   const placed = {};
-  let x = 0;
+  let offset = 0;
   for (const { members, lanes, rows: blockRows } of blocks) {
-    const top = (height - (blockRows * NODE_H + (blockRows - 1) * gapY)) / 2;
+    const start = (extent - (blockRows * cross + (blockRows - 1) * gapCross)) / 2;
     members.forEach((node, i) => {
-      placed[node.id] = {
-        x: x + (i % lanes) * (NODE_W + gapY),
-        y: top + Math.floor(i / lanes) * (NODE_H + gapY),
-        w: NODE_W,
-        h: NODE_H,
-        node,
-      };
+      const m = offset + (i % lanes) * (main + gapCross);
+      const c = start + Math.floor(i / lanes) * (cross + gapCross);
+      placed[node.id] = { x: vertical ? c : m, y: vertical ? m : c, w: NODE_W, h: NODE_H, node };
     });
-    x += lanes * NODE_W + (lanes - 1) * gapY + gapX;
+    offset += lanes * main + (lanes - 1) * gapCross + gapMain;
   }
-  return { placed, width: blocks.length ? x - gapX : 0, height };
+  const length = blocks.length ? offset - gapMain : 0;
+  const width = vertical ? extent : length;
+  const height = vertical ? length : extent;
+  for (const item of Object.values(placed)) {
+    if (direction === "RL") item.x = width - item.x - NODE_W;
+    if (direction === "BT") item.y = height - item.y - NODE_H;
+  }
+  return { placed, width, height };
 }
 
 function shift(placed, dx, dy, into) {
@@ -140,7 +147,7 @@ function pack(items, limit, gapX, gapY) {
   return { width, height: y + rowHeight };
 }
 
-function layoutFlow(nodes, edges, compact) {
+function layoutFlow(nodes, edges, compact, direction) {
   const parts = components(nodes, edges);
   const linked = parts.filter((part) => part.length > 1).sort((a, b) => b.length - a.length);
   const loose = parts.filter((part) => part.length === 1).map((part) => part[0]);
@@ -149,11 +156,11 @@ function layoutFlow(nodes, edges, compact) {
     if (!edgesOf.has(edge.from)) edgesOf.set(edge.from, []);
     edgesOf.get(edge.from).push(edge);
   }
-  const items = linked.map((part) => placeColumns(flowColumns(part, part.flatMap((node) => edgesOf.get(node.id) || [])), compact, 8));
+  const items = linked.map((part) => placeColumns(flowColumns(part, part.flatMap((node) => edgesOf.get(node.id) || [])), compact, 8, direction));
   if (loose.length) {
     const columns = flowColumns(loose, []);
     const rows = Math.max(3, Math.ceil(Math.sqrt(loose.length / 2)));
-    items.push(placeColumns(columns, compact, rows));
+    items.push(placeColumns(columns, compact, rows, direction));
   }
   const area = items.reduce((sum, item) => sum + item.width * item.height, 0);
   const widest = Math.max(0, ...items.map((item) => item.width));
@@ -164,7 +171,7 @@ function layoutFlow(nodes, edges, compact) {
   return { placed, groups: [], ...size };
 }
 
-function layoutGroups(nodes, edges, compact) {
+function layoutGroups(nodes, edges, compact, direction) {
   const pad = 16;
   const byGroup = new Map();
   for (const node of nodes) {
@@ -181,7 +188,7 @@ function layoutGroups(nodes, edges, compact) {
     inner.get(key).push(edge);
   }
   const boxes = Array.from(byGroup, ([name, members]) => {
-    const flow = layoutFlow(members, inner.get(name) || [], compact);
+    const flow = layoutFlow(members, inner.get(name) || [], compact, direction);
     const tier = members.reduce((low, node) => Math.min(low, tierOf(node)), Infinity);
     return { name, flow, tier, width: flow.width + pad * 2, height: flow.height + 24 + pad };
   });
@@ -224,14 +231,14 @@ function layoutClusters(nodes, edges, compact) {
   return { placed, groups: [], width: columns.length * w + (columns.length - 1) * gap, height };
 }
 
-function layoutGraph(nodes, edges, compact) {
+function layoutGraph(nodes, edges, compact, direction = "LR") {
   if (nodes.length && nodes[0].cluster !== undefined) return layoutClusters(nodes, edges, compact);
   const grouped = nodes.some((node) => node.group);
-  return grouped ? layoutGroups(nodes, edges, compact) : layoutFlow(nodes, edges, compact);
+  return grouped ? layoutGroups(nodes, edges, compact, direction) : layoutFlow(nodes, edges, compact, direction);
 }
 
 if (typeof self !== "undefined" && typeof self.importScripts === "function" && typeof document === "undefined") {
   self.onmessage = (event) => {
-    self.postMessage(layoutGraph(event.data.nodes || [], event.data.edges || [], event.data.compact));
+    self.postMessage(layoutGraph(event.data.nodes || [], event.data.edges || [], event.data.compact, event.data.direction));
   };
 }
