@@ -7,15 +7,17 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from infragraph.project import ProjectError, build_graph, normalize_files, read_path
+from infragraph.ingest import saw_git
+from infragraph.project import ProjectError, build_graph, normalize_files, read_path, select_files
 from infragraph.render import render
 from infragraph.render.json_out import to_dict
 from infragraph.style import Style, load_style
 
 STATIC = Path(__file__).resolve().parent / "static"
-MAX_FILES = 40
+MAX_FILES = 800
+MAX_SCANNED_FILES = 30_000
 MAX_FILE_BYTES = 200_000
-MAX_TOTAL_BYTES = 1_500_000
+MAX_TOTAL_BYTES = 8_000_000
 
 app = FastAPI(title="infradiagram")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -101,21 +103,24 @@ def api_render(payload: RenderIn, request: Request) -> dict:
     _check_site(request)
     if not payload.files:
         raise HTTPException(status_code=400, detail="add at least one file")
-    if len(payload.files) > MAX_FILES:
-        raise HTTPException(status_code=413, detail=f"at most {MAX_FILES} files")
+    if len(payload.files) > MAX_SCANNED_FILES:
+        raise HTTPException(status_code=413, detail=f"at most {MAX_SCANNED_FILES} files")
 
-    files: dict[str, str] = {}
-    total = 0
+    incoming: dict[str, str] = {}
     for item in payload.files:
-        raw = item.content.encode("utf-8")
+        incoming[item.path] = item.content
+    files, skipped = select_files(incoming)
+    if len(files) > MAX_FILES:
+        raise HTTPException(status_code=413, detail=f"at most {MAX_FILES} infrastructure files")
+
+    total = 0
+    for path, content in files.items():
+        raw = content.encode("utf-8")
         if len(raw) > MAX_FILE_BYTES:
-            raise HTTPException(status_code=413, detail=f"{item.path} is too large")
+            raise HTTPException(status_code=413, detail=f"{path} is too large")
         total += len(raw)
         if total > MAX_TOTAL_BYTES:
             raise HTTPException(status_code=413, detail="upload is too large")
-        files[item.path] = item.content
-
-    files = normalize_files(files)
     style = None
     if payload.style:
         try:
@@ -133,4 +138,10 @@ def api_render(payload: RenderIn, request: Request) -> dict:
     data["mermaid"] = render(graph, "mermaid")
     data["dot"] = render(graph, "dot")
     data["output"] = diagram
+    data["scan"] = {
+        "scanned": len(normalize_files(incoming)),
+        "kept": len(files),
+        "ignored": len(skipped),
+        "git": saw_git(list(incoming)),
+    }
     return data

@@ -3,14 +3,12 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 
 from infragraph.grouping import apply_style, group_graph
+from infragraph.ingest import looks_binary, skip_reason
 from infragraph.model import Graph
 from infragraph.parsers.cloudformation import looks_like_cloudformation, parse_cloudformation
 from infragraph.parsers.kustomize import parse_kustomize
 from infragraph.parsers.terraform import parse_terraform
 from infragraph.style import Style
-
-SKIP_DIRS = {".git", ".terraform", ".venv", "node_modules", "__pycache__", "dist", "build"}
-TEXT_SUFFIXES = {".tf", ".yaml", ".yml", ".json", ".template"}
 
 
 class ProjectError(Exception):
@@ -29,19 +27,16 @@ def read_path(root: Path) -> dict[str, str]:
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
-        if any(part in SKIP_DIRS for part in path.parts):
-            continue
-        if path.suffix.lower() not in TEXT_SUFFIXES and path.name not in {
-            "kustomization.yaml",
-            "kustomization.yml",
-            "Kustomization",
-        }:
-            continue
         rel = path.relative_to(root).as_posix()
+        if skip_reason(rel):
+            continue
         try:
-            files[rel] = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
+        if looks_binary(text):
+            continue
+        files[rel] = text
     return files
 
 
@@ -56,10 +51,21 @@ def normalize_files(files: dict[str, str]) -> dict[str, str]:
     return clean
 
 
+def select_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    kept: dict[str, str] = {}
+    skipped: list[str] = []
+    for path, content in normalize_files(files).items():
+        if skip_reason(path) or looks_binary(content):
+            skipped.append(path)
+            continue
+        kept[path] = content
+    return kept, skipped
+
+
 def build_graph(files: dict[str, str], style: Style | None = None, group_by: str | None = None) -> Graph:
-    files = normalize_files(files)
+    files, skipped = select_files(files)
     if not files:
-        raise ProjectError("no files to read")
+        raise ProjectError("no infrastructure files to read")
 
     graph = Graph()
     tf_files = {p: c for p, c in files.items() if p.endswith(".tf")}
@@ -77,6 +83,8 @@ def build_graph(files: dict[str, str], style: Style | None = None, group_by: str
     if cfn_files:
         parse_cloudformation(cfn_files, graph)
 
+    if skipped:
+        graph.warn(f"ignored {len(skipped)} file{'s' if len(skipped) != 1 else ''} that are not infrastructure")
     if not graph.nodes:
         raise ProjectError("no Terraform, CloudFormation, or Kubernetes resources found")
 
