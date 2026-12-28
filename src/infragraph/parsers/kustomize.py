@@ -96,6 +96,89 @@ def _walk(value, refs: list[tuple[str, str]]):
             _walk(item, refs)
 
 
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _pod_spec(doc: dict) -> dict:
+    spec = _dict(doc.get("spec"))
+    if doc.get("kind") == "Pod":
+        return spec
+    if doc.get("kind") == "CronJob":
+        spec = _dict(_dict(spec.get("jobTemplate")).get("spec"))
+    return _dict(_dict(spec.get("template")).get("spec"))
+
+
+def _links(doc: dict) -> list[tuple[str, str, str]]:
+    """Return (kind, name, relationship) for resources this manifest points at."""
+    kind = str(doc.get("kind"))
+    spec = _dict(doc.get("spec"))
+    links: list[tuple[str, str, str]] = []
+
+    def add(target_kind, name, relation):
+        if isinstance(name, str) and name:
+            links.append((str(target_kind), name, relation))
+
+    if kind in {"HTTPRoute", "GRPCRoute", "TCPRoute", "TLSRoute", "UDPRoute"}:
+        for parent in _list(spec.get("parentRefs")):
+            parent = _dict(parent)
+            add(parent.get("kind") or "Gateway", parent.get("name"), "traffic")
+        for rule in _list(spec.get("rules")):
+            rule = _dict(rule)
+            refs = list(_list(rule.get("filters")))
+            for backend in _list(rule.get("backendRefs")):
+                backend = _dict(backend)
+                add(backend.get("kind") or "Service", backend.get("name"), "traffic")
+                refs.extend(_list(backend.get("filters")))
+            for item in refs:
+                ref = _dict(_dict(item).get("extensionRef"))
+                if ref.get("kind"):
+                    add(ref["kind"], ref.get("name"), "traffic")
+    elif kind == "Ingress":
+        backends = [_dict(spec.get("defaultBackend"))]
+        for rule in _list(spec.get("rules")):
+            for path in _list(_dict(_dict(rule).get("http")).get("paths")):
+                backends.append(_dict(_dict(path).get("backend")))
+        for backend in backends:
+            add("Service", _dict(backend.get("service")).get("name") or backend.get("serviceName"), "traffic")
+    elif kind == "IngressRoute":
+        for route in _list(spec.get("routes")):
+            route = _dict(route)
+            for service in _list(route.get("services")):
+                add("Service", _dict(service).get("name"), "traffic")
+            for middleware in _list(route.get("middlewares")):
+                add("Middleware", _dict(middleware).get("name"), "traffic")
+    elif kind in {"ScaledObject", "HorizontalPodAutoscaler"}:
+        ref = _dict(spec.get("scaleTargetRef"))
+        add(ref.get("kind") or "Deployment", ref.get("name"), "scaling")
+        for trigger in _list(spec.get("triggers")):
+            auth = _dict(_dict(trigger).get("authenticationRef"))
+            add(auth.get("kind") or "TriggerAuthentication", auth.get("name"), "scaling")
+    elif kind in {"RoleBinding", "ClusterRoleBinding"}:
+        role = _dict(doc.get("roleRef"))
+        add(role.get("kind") or "Role", role.get("name"), "identity")
+        for subject in _list(doc.get("subjects")):
+            subject = _dict(subject)
+            if subject.get("kind") == "ServiceAccount":
+                add("ServiceAccount", subject.get("name"), "identity")
+    elif kind == "ReferenceGrant":
+        for target in _list(spec.get("to")):
+            target = _dict(target)
+            if target.get("kind"):
+                add(target["kind"], target.get("name"), "traffic")
+
+    pod = _pod_spec(doc)
+    add("ServiceAccount", pod.get("serviceAccountName") or pod.get("serviceAccount"), "identity")
+    for volume in _list(pod.get("volumes")):
+        claim = _dict(_dict(volume).get("persistentVolumeClaim"))
+        add("PersistentVolumeClaim", claim.get("claimName"), "reference")
+    return links
+
+
 def _resolve(files: dict[str, str], path: str, basename_fallback: bool = True) -> str | None:
     if path in files:
         return path
@@ -312,7 +395,7 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
     for node_id, doc in objects.items():
         meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
         labels = meta.get("labels") if isinstance(meta.get("labels"), dict) else {}
-        tags = {str(k): str(v) for k, v in labels.items()}
+        tags = {str(k): str(v) for k, v in {**_labels(doc), **labels}.items()}
         graph.add_node(
             Node(
                 id=node_id,
@@ -324,13 +407,21 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
             )
         )
 
-    by_kind_name = {}
-    by_folder = {}
+    folders = {node_id: str(PurePosixPath(sources.get(node_id, "")).parent) for node_id in objects}
+    by_kind_name: dict[tuple[str, str], list[str]] = {}
     for node_id, doc in objects.items():
         meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
-        key = (str(doc.get("kind")), str(meta.get("name")))
-        by_kind_name.setdefault(key, node_id)
-        by_folder.setdefault((str(PurePosixPath(sources.get(node_id, "")).parent), *key), node_id)
+        by_kind_name.setdefault((str(doc.get("kind")), str(meta.get("name"))), []).append(node_id)
+
+    def find(source_id: str, kind: str, name: str) -> str | None:
+        candidates = by_kind_name.get((kind, name))
+        if not candidates:
+            return None
+        namespace = _namespace(objects[source_id])
+        return min(
+            candidates,
+            key=lambda other: (folders[other] != folders[source_id], _namespace(objects[other]) != namespace),
+        )
 
     workloads = [
         (other_id, _namespace(other), _labels(other))
@@ -349,16 +440,19 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
             selector = spec.get("selector") if isinstance(spec.get("selector"), dict) else {}
             if selector:
                 key, value = next(iter(selector.items()))
-                for index in by_label.get((_namespace(doc), str(key), str(value)), []):
-                    other_id, _, labels = workloads[index]
-                    if _selector_matches(selector, labels):
-                        graph.add_edge(node_id, other_id, "selector")
+                matches = [
+                    workloads[index][0]
+                    for index in by_label.get((_namespace(doc), str(key), str(value)), [])
+                    if _selector_matches(selector, workloads[index][2])
+                ]
+                local = [other for other in matches if folders[other] == folders[node_id]]
+                for other_id in local or matches:
+                    graph.add_edge(node_id, other_id, "selector")
         refs: list[tuple[str, str]] = []
         _walk(doc, refs)
-        for ref_kind, ref_name in refs:
-            folder = str(PurePosixPath(sources.get(node_id, "")).parent)
-            target = by_folder.get((folder, ref_kind, ref_name)) or by_kind_name.get((ref_kind, ref_name))
+        for ref_kind, ref_name, relation in [*_links(doc), *((k, n, "reference") for k, n in refs)]:
+            target = find(node_id, ref_kind, ref_name)
             if target:
-                graph.add_edge(node_id, target, "reference")
+                graph.add_edge(node_id, target, relation)
 
     return consumed
