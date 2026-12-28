@@ -59,7 +59,7 @@ infradiagram render examples/terraform-web --style style.yaml -o shop.mmd
 infradiagram serve
 ```
 
-Open `http://127.0.0.1:43147`. Load a sample, upload files, or paste a manifest, then copy the Mermaid or download DOT.
+Open `http://127.0.0.1:43147`. Load a sample, upload files, or paste a manifest. The diagram can be panned and zoomed, and a resource can be clicked to see what it uses. Mermaid and DOT can still be copied or downloaded.
 
 ## Tests
 

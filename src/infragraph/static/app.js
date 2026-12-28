@@ -6,13 +6,15 @@ const resourcesEl = document.getElementById("resources");
 const fileListEl = document.getElementById("file-list");
 const exportActions = document.getElementById("export-actions");
 const mermaidSource = document.getElementById("mermaid-source");
+const detailEl = document.getElementById("detail");
+const vizTools = document.getElementById("viz-tools");
 
 let lastMermaid = "";
 let lastDot = "";
-
-if (window.mermaid) {
-  mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
-}
+let lastGraph = null;
+let view = { x: 0, y: 0, scale: 1 };
+let selectedId = null;
+let drag = null;
 
 function setStatus(text, isError) {
   statusEl.hidden = false;
@@ -62,7 +64,6 @@ async function loadSamples() {
   for (const sample of data.samples) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "secondary";
     button.textContent = sample.label;
     button.addEventListener("click", async () => {
       setStatus("Loading sample…", false);
@@ -80,6 +81,240 @@ async function loadSamples() {
   }
 }
 
+function layoutGraph(nodes, edges) {
+  const ids = nodes.map((node) => node.id);
+  const incoming = Object.fromEntries(ids.map((id) => [id, 0]));
+  const outs = Object.fromEntries(ids.map((id) => [id, []]));
+  for (const edge of edges) {
+    if (!(edge.from in incoming) || !(edge.to in incoming)) continue;
+    incoming[edge.to] += 1;
+    outs[edge.from].push(edge.to);
+  }
+
+  const rank = {};
+  const queue = ids.filter((id) => incoming[id] === 0);
+  queue.forEach((id) => { rank[id] = 0; });
+  const seen = new Set(queue);
+  while (queue.length) {
+    const id = queue.shift();
+    for (const next of outs[id]) {
+      rank[next] = Math.max(rank[next] || 0, (rank[id] || 0) + 1);
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  for (const id of ids) {
+    if (rank[id] == null) rank[id] = 0;
+  }
+
+  const columns = {};
+  for (const node of nodes) {
+    const key = rank[node.id];
+    (columns[key] ||= []).push(node);
+  }
+
+  const placed = {};
+  const colWidth = 220;
+  const rowHeight = 72;
+  let maxRows = 1;
+  for (const key of Object.keys(columns).map(Number).sort((a, b) => a - b)) {
+    columns[key].forEach((node, index) => {
+      placed[node.id] = {
+        x: 36 + key * colWidth,
+        y: 48 + index * rowHeight,
+        w: 168,
+        h: 44,
+        node,
+      };
+    });
+    maxRows = Math.max(maxRows, columns[key].length);
+  }
+
+  const width = 72 + (Math.max(0, ...Object.values(rank)) + 1) * colWidth;
+  const height = 80 + maxRows * rowHeight;
+  return { placed, width, height };
+}
+
+function svgEl(name, attrs) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attrs || {})) el.setAttribute(key, value);
+  return el;
+}
+
+function neighbors(id, edges) {
+  const set = new Set([id]);
+  for (const edge of edges) {
+    if (edge.from === id) set.add(edge.to);
+    if (edge.to === id) set.add(edge.from);
+  }
+  return set;
+}
+
+function applyView(svg) {
+  const world = svg.querySelector(".world");
+  if (world) world.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.scale})`);
+}
+
+function fitView(svg, width, height) {
+  const box = diagramEl.getBoundingClientRect();
+  const scale = Math.min((box.width - 24) / width, (box.height - 24) / height, 1.2);
+  view.scale = Math.max(0.35, scale || 1);
+  view.x = 16;
+  view.y = 16;
+  applyView(svg);
+}
+
+function showDetail(node, edges) {
+  if (!node) {
+    detailEl.hidden = true;
+    detailEl.innerHTML = "";
+    return;
+  }
+  const outgoing = edges.filter((edge) => edge.from === node.id).map((edge) => edge.to);
+  const incoming = edges.filter((edge) => edge.to === node.id).map((edge) => edge.from);
+  detailEl.hidden = false;
+  detailEl.innerHTML = "";
+  const title = document.createElement("strong");
+  title.textContent = node.label;
+  const meta = document.createElement("p");
+  meta.textContent = `${node.type} in ${node.source}`;
+  detailEl.append(title, meta);
+  const tags = Object.entries(node.tags || {});
+  if (tags.length) {
+    const tagLine = document.createElement("p");
+    tagLine.textContent = tags.map(([key, value]) => `${key}=${value}`).join("  ");
+    detailEl.append(tagLine);
+  }
+  const links = document.createElement("p");
+  links.textContent = `Uses: ${outgoing.join(", ") || "none"}. Used by: ${incoming.join(", ") || "none"}.`;
+  detailEl.append(links);
+}
+
+function paintSelection(svg) {
+  if (!lastGraph) return;
+  const near = selectedId ? neighbors(selectedId, lastGraph.edges) : null;
+  svg.querySelectorAll(".node").forEach((nodeEl) => {
+    const id = nodeEl.getAttribute("data-id");
+    nodeEl.classList.toggle("selected", id === selectedId);
+    nodeEl.classList.toggle("dim", Boolean(near) && !near.has(id));
+  });
+  svg.querySelectorAll(".edge").forEach((edgeEl) => {
+    const from = edgeEl.getAttribute("data-from");
+    const to = edgeEl.getAttribute("data-to");
+    const active = !selectedId || from === selectedId || to === selectedId;
+    edgeEl.classList.toggle("dim", !active);
+  });
+  const node = (lastGraph.nodes || []).find((item) => item.id === selectedId);
+  showDetail(node, lastGraph.edges || []);
+}
+
+function renderGraph(data) {
+  lastGraph = data;
+  selectedId = null;
+  const nodes = data.nodes || [];
+  const edges = data.edges || [];
+  const { placed, width, height } = layoutGraph(nodes, edges);
+
+  const svg = svgEl("svg", { role: "img", "aria-label": "Infrastructure diagram" });
+  const world = svgEl("g", { class: "world" });
+
+  const groups = {};
+  for (const item of Object.values(placed)) {
+    if (!item.node.group) continue;
+    (groups[item.node.group] ||= []).push(item);
+  }
+  for (const [name, items] of Object.entries(groups)) {
+    const minX = Math.min(...items.map((item) => item.x)) - 14;
+    const minY = Math.min(...items.map((item) => item.y)) - 28;
+    const maxX = Math.max(...items.map((item) => item.x + item.w)) + 14;
+    const maxY = Math.max(...items.map((item) => item.y + item.h)) + 14;
+    const group = svgEl("g", { class: "group" });
+    group.append(svgEl("rect", { x: minX, y: minY, width: maxX - minX, height: maxY - minY }));
+    const label = svgEl("text", { x: minX + 8, y: minY + 16 });
+    label.textContent = name;
+    group.append(label);
+    world.append(group);
+  }
+
+  for (const edge of edges) {
+    const from = placed[edge.from];
+    const to = placed[edge.to];
+    if (!from || !to) continue;
+    const x1 = from.x + from.w;
+    const y1 = from.y + from.h / 2;
+    const x2 = to.x;
+    const y2 = to.y + to.h / 2;
+    const mid = (x1 + x2) / 2;
+    const path = svgEl("path", {
+      class: edge.kind === "depends_on" ? "edge depends" : "edge",
+      d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`,
+      "data-from": edge.from,
+      "data-to": edge.to,
+    });
+    world.append(path);
+  }
+
+  for (const item of Object.values(placed)) {
+    const group = svgEl("g", { class: "node", "data-id": item.node.id });
+    group.append(svgEl("rect", { x: item.x, y: item.y, width: item.w, height: item.h }));
+    const label = svgEl("text", { x: item.x + 10, y: item.y + 26 });
+    const text = item.node.label || item.node.id;
+    label.textContent = text.length > 22 ? `${text.slice(0, 21)}…` : text;
+    group.append(label);
+    group.addEventListener("click", (event) => {
+      event.stopPropagation();
+      selectedId = selectedId === item.node.id ? null : item.node.id;
+      paintSelection(svg);
+    });
+    world.append(group);
+  }
+
+  svg.append(world);
+  diagramEl.innerHTML = "";
+  diagramEl.append(svg);
+  diagramEl.hidden = false;
+  vizTools.hidden = false;
+  fitView(svg, width, height);
+  showDetail(null, edges);
+
+  svg.addEventListener("click", () => {
+    selectedId = null;
+    paintSelection(svg);
+  });
+}
+
+function bindCanvas() {
+  diagramEl.addEventListener("pointerdown", (event) => {
+    if (event.target.closest(".node")) return;
+    drag = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
+    diagramEl.classList.add("dragging");
+    diagramEl.setPointerCapture(event.pointerId);
+  });
+  diagramEl.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    view.x = drag.vx + (event.clientX - drag.x);
+    view.y = drag.vy + (event.clientY - drag.y);
+    const svg = diagramEl.querySelector("svg");
+    if (svg) applyView(svg);
+  });
+  const endDrag = () => {
+    drag = null;
+    diagramEl.classList.remove("dragging");
+  };
+  diagramEl.addEventListener("pointerup", endDrag);
+  diagramEl.addEventListener("pointercancel", endDrag);
+  diagramEl.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const svg = diagramEl.querySelector("svg");
+    if (!svg) return;
+    const next = view.scale * (event.deltaY < 0 ? 1.08 : 0.92);
+    view.scale = Math.min(2.4, Math.max(0.3, next));
+    applyView(svg);
+  }, { passive: false });
+}
+
 async function draw() {
   if (files.size === 0) {
     setStatus("Add a file or load a sample first.", true);
@@ -89,6 +324,8 @@ async function draw() {
   diagramEl.hidden = true;
   warningsEl.hidden = true;
   exportActions.hidden = true;
+  vizTools.hidden = true;
+  detailEl.hidden = true;
   document.getElementById("resources-heading").hidden = true;
   resourcesEl.innerHTML = "";
 
@@ -120,16 +357,8 @@ async function draw() {
   lastDot = data.dot || "";
   mermaidSource.textContent = lastMermaid;
 
-  if (!window.mermaid) {
-    setStatus("Diagram data is ready, but the renderer did not load.", true);
-    mermaidSource.hidden = false;
-    return;
-  }
-
   try {
-    const rendered = await mermaid.render("infragraph-diagram", lastMermaid);
-    diagramEl.innerHTML = rendered.svg;
-    diagramEl.hidden = false;
+    renderGraph(data);
     statusEl.hidden = true;
   } catch (err) {
     setStatus("The resources were read, but the diagram could not be drawn.", true);
@@ -145,6 +374,11 @@ async function draw() {
   for (const node of data.nodes || []) {
     const li = document.createElement("li");
     li.textContent = `${node.label}  ${node.source}`;
+    li.addEventListener("click", () => {
+      selectedId = node.id;
+      const svg = diagramEl.querySelector("svg");
+      if (svg) paintSelection(svg);
+    });
     resourcesEl.append(li);
   }
   exportActions.hidden = false;
@@ -181,6 +415,8 @@ document.getElementById("clear").addEventListener("click", () => {
   warningsEl.hidden = true;
   resourcesEl.innerHTML = "";
   exportActions.hidden = true;
+  vizTools.hidden = true;
+  detailEl.hidden = true;
   document.getElementById("resources-heading").hidden = true;
   mermaidSource.hidden = true;
   setStatus("Load a sample or add files to draw a diagram.", false);
@@ -191,7 +427,24 @@ document.getElementById("group-by").addEventListener("change", () => {
 document.getElementById("copy-mermaid").addEventListener("click", async () => {
   await navigator.clipboard.writeText(lastMermaid);
 });
-document.getElementById("download-mermaid").addEventListener("click", () => download("infragraph.mmd", lastMermaid));
-document.getElementById("download-dot").addEventListener("click", () => download("infragraph.dot", lastDot));
+document.getElementById("download-mermaid").addEventListener("click", () => download("infradiagram.mmd", lastMermaid));
+document.getElementById("download-dot").addEventListener("click", () => download("infradiagram.dot", lastDot));
+document.getElementById("zoom-in").addEventListener("click", () => {
+  view.scale = Math.min(2.4, view.scale * 1.15);
+  const svg = diagramEl.querySelector("svg");
+  if (svg) applyView(svg);
+});
+document.getElementById("zoom-out").addEventListener("click", () => {
+  view.scale = Math.max(0.3, view.scale / 1.15);
+  const svg = diagramEl.querySelector("svg");
+  if (svg) applyView(svg);
+});
+document.getElementById("zoom-fit").addEventListener("click", () => {
+  const svg = diagramEl.querySelector("svg");
+  if (!svg || !lastGraph) return;
+  const laid = layoutGraph(lastGraph.nodes || [], lastGraph.edges || []);
+  fitView(svg, laid.width, laid.height);
+});
 
+bindCanvas();
 loadSamples().catch(() => setStatus("Samples could not be loaded.", true));

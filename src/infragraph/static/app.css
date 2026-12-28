@@ -152,25 +152,77 @@ input[type="text"], select, textarea {
   font-size: 0.8rem;
 }
 
+.viz-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.hint { color: var(--muted); font-size: 0.88rem; }
+
 .diagram {
+  position: relative;
   max-width: 100%;
-  overflow: auto;
+  overflow: hidden;
   background:
     linear-gradient(var(--line) 1px, transparent 1px),
     linear-gradient(90deg, var(--line) 1px, transparent 1px),
     #fffdf8;
   background-size: 24px 24px;
   border: 1px solid var(--line);
-  margin-top: 12px;
-  min-height: 420px;
-  padding: 12px;
+  margin-top: 10px;
+  min-height: 460px;
+  cursor: grab;
+  touch-action: none;
 }
 
+.diagram.dragging { cursor: grabbing; }
+
 .diagram svg {
-  max-width: none;
-  min-width: 680px;
-  height: auto;
+  display: block;
+  width: 100%;
+  height: 460px;
 }
+
+.diagram .node { cursor: pointer; }
+.diagram .node rect {
+  fill: var(--node);
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+.diagram .node.selected rect { stroke: var(--accent); stroke-width: 2.2; }
+.diagram .node.dim { opacity: 0.28; }
+.diagram .edge { fill: none; stroke: #5c564c; stroke-width: 1.3; }
+.diagram .edge.dim { opacity: 0.18; }
+.diagram .edge.depends { stroke-dasharray: 4 3; }
+.diagram .group rect {
+  fill: rgba(154, 52, 18, 0.05);
+  stroke: #c4b39a;
+  stroke-dasharray: 3 3;
+}
+.diagram text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  fill: var(--ink);
+  pointer-events: none;
+}
+.diagram .group text {
+  font-family: "Iowan Old Style", Palatino, serif;
+  font-size: 13px;
+  fill: var(--muted);
+}
+
+.detail {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 0.92rem;
+}
+
+.detail strong { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.detail p { margin: 4px 0; color: var(--muted); }
 
 .warnings {
   color: var(--warn);
