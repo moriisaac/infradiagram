@@ -108,6 +108,8 @@ def content_kind(path: str, content: str) -> str | None:
     if CFN_RESOURCES.search(content):
         return "cloudformation"
     if lower.endswith((".yaml", ".yml")) and API_VERSION.search(content) and KIND.search(content):
+        if "templates" in PurePosixPath(normalize_path(path)).parts[:-1] and "{{" in content:
+            return None  # Unrendered Helm template.
         return "kubernetes"
     return None
 

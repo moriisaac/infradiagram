@@ -303,6 +303,8 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
         for doc in docs:
             node_id = _node_id(doc)
             if node_id:
+                if node_id in objects and sources.get(node_id) != path:
+                    node_id = f"{path}:{node_id}"
                 objects[node_id] = doc
                 sources[node_id] = path
                 consumed.add(path)
@@ -323,9 +325,12 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
         )
 
     by_kind_name = {}
+    by_folder = {}
     for node_id, doc in objects.items():
         meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
-        by_kind_name[(str(doc.get("kind")), str(meta.get("name")))] = node_id
+        key = (str(doc.get("kind")), str(meta.get("name")))
+        by_kind_name.setdefault(key, node_id)
+        by_folder.setdefault((str(PurePosixPath(sources.get(node_id, "")).parent), *key), node_id)
 
     workloads = [
         (other_id, _namespace(other), _labels(other))
@@ -351,7 +356,8 @@ def parse_kustomize(files: dict[str, str], graph: Graph) -> set[str]:
         refs: list[tuple[str, str]] = []
         _walk(doc, refs)
         for ref_kind, ref_name in refs:
-            target = by_kind_name.get((ref_kind, ref_name))
+            folder = str(PurePosixPath(sources.get(node_id, "")).parent)
+            target = by_folder.get((folder, ref_kind, ref_name)) or by_kind_name.get((ref_kind, ref_name))
             if target:
                 graph.add_edge(node_id, target, "reference")
 

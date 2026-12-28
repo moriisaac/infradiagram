@@ -37,7 +37,7 @@ def scopes_for(nodes: list[Node], files: dict[str, str] | None = None) -> dict[s
     scopes = {}
     for node in nodes:
         if node.provider == "kubernetes":
-            parts = node.id.split("/")
+            parts = node.id.rsplit(":", 1)[-1].split("/")
             scopes[node.id] = f"ns: {parts[0] if len(parts) == 3 else 'default'}"
         else:
             scopes[node.id] = regions.get(node.source, fallback)

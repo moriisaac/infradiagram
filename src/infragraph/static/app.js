@@ -87,7 +87,9 @@ function contentTech(path, content) {
   if (text.trimStart().startsWith("{")) return /"Resources"\s*:\s*\{/.test(text) ? "CFN" : null;
   if (lower.endsWith(".json")) return null;
   if (/^["']?Resources["']?\s*:/m.test(text)) return "CFN";
-  if ((lower.endsWith(".yaml") || lower.endsWith(".yml")) && /^["']?apiVersion["']?\s*:/m.test(text) && /^["']?kind["']?\s*:/m.test(text)) return "K8S";
+  if ((lower.endsWith(".yaml") || lower.endsWith(".yml")) && /^["']?apiVersion["']?\s*:/m.test(text) && /^["']?kind["']?\s*:/m.test(text)) {
+    return path.split("/").slice(0, -1).includes("templates") && text.includes("{{") ? null : "K8S";
+  }
   return null;
 }
 
@@ -488,11 +490,18 @@ const FALLBACK_SAMPLES = [
   { id: "kustomize-shop", label: "Kustomize shop overlay", detail: "A deployment, service, config map, and secret.", tech: "K8S" },
 ];
 
+const API_VERSION = 2;
+const STALE = "The running server is older than this page. Stop infradiagram serve and start it again.";
+
 async function loadSamples() {
   let samples = FALLBACK_SAMPLES;
   try {
     const res = await fetch("/api/samples");
-    if (res.ok) samples = (await res.json()).samples || FALLBACK_SAMPLES;
+    if (res.ok) {
+      const data = await res.json();
+      samples = data.samples || FALLBACK_SAMPLES;
+      if (data.api !== API_VERSION && !busy) fail("Restart the server", STALE);
+    }
   } catch (err) {
     samples = FALLBACK_SAMPLES;
   }
@@ -833,7 +842,7 @@ function layoutInWorker(nodes, edges) {
   const compact = compactLayout;
   if (nodes.length < 180 || typeof Worker === "undefined") return Promise.resolve(layoutGraph(nodes, edges, compact));
   return new Promise((resolve) => {
-    const worker = new Worker("/static/layout.js");
+    const worker = new Worker(document.querySelector('script[src*="/static/layout.js"]').src);
     worker.onmessage = (event) => {
       worker.terminate();
       resolve(event.data);
@@ -1110,6 +1119,10 @@ async function draw(message) {
     return;
   }
 
+  if (data.api !== API_VERSION) {
+    fail("Restart the server", STALE);
+    return;
+  }
   drawnFiles = snapshot;
   lastMermaid = data.mermaid || "";
   lastDot = data.dot || "";

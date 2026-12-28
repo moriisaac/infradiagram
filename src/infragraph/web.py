@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -20,8 +22,24 @@ MAX_SCANNED_FILES = 30_000
 MAX_FILE_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 32_000_000
 
+API_VERSION = 2
+ASSET = re.compile(r'"/static/([\w.-]+\.(?:css|js))"')
+
 app = FastAPI(title="infradiagram")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def revalidate(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
+def _versioned(match: re.Match) -> str:
+    name = match.group(1)
+    digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
+    return f'"/static/{name}?v={digest}"'
 
 
 class FileIn(BaseModel):
@@ -70,13 +88,15 @@ def _check_site(request: Request) -> None:
 
 
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def index() -> HTMLResponse:
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(ASSET.sub(_versioned, html), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/samples")
 def list_samples() -> dict:
     return {
+        "api": API_VERSION,
         "samples": [
             {"id": key, "label": sample["label"], "detail": sample["detail"], "tech": sample["tech"]}
             for key, sample in SAMPLES.items()
@@ -149,6 +169,7 @@ def api_render(payload: RenderIn, request: Request) -> dict:
     for node in data["nodes"]:
         node["category"] = category_for(node["type"])
         node["scope"] = scopes[node["id"]]
+    data["api"] = API_VERSION
     data["mermaid"] = render(graph, "mermaid")
     data["dot"] = render(graph, "dot")
     data["output"] = data[fmt] if fmt in data else render(graph, fmt)

@@ -49,6 +49,9 @@ def test_home_page():
     response = client.get("/")
     assert response.status_code == 200
     assert "infradiagram" in response.text
+    assert "/static/app.js?v=" in response.text
+    assert "/static/app.css?v=" in response.text
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_folder_read_skips_git_and_lockfiles(tmp_path):

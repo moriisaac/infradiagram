@@ -70,9 +70,25 @@ def _refs_in(text: str) -> list[str]:
     return found
 
 
-def parse_terraform(files: dict[str, str], graph: Graph) -> None:
-    bodies: dict[str, dict] = {}
+def _blocks(data: dict):
+    for kind, prefix in (("resource", ""), ("data", "data.")):
+        for block in data.get(kind) or []:
+            for raw_type, named in block.items():
+                rtype = unquote(raw_type)
+                if not isinstance(named, dict):
+                    continue
+                for raw_name, body in named.items():
+                    name = unquote(raw_name)
+                    yield f"{prefix}{rtype}.{name}", f"{prefix}{rtype}", name, _provider(rtype), body
+    for block in data.get("module") or []:
+        for raw_name, body in block.items():
+            name = unquote(raw_name)
+            yield f"module.{name}", "module", name, "terraform", body
 
+
+def parse_terraform(files: dict[str, str], graph: Graph) -> None:
+    found = []
+    folders: dict[str, set[str]] = {}
     for path, text in sorted(files.items()):
         if not path.endswith(".tf"):
             continue
@@ -81,75 +97,44 @@ def parse_terraform(files: dict[str, str], graph: Graph) -> None:
         except Exception as exc:
             graph.warn(f"could not parse {path}: {exc}")
             continue
+        folder = str(PurePosixPath(path).parent)
+        for address, rtype, name, provider, body in _blocks(data):
+            found.append((path, folder, address, rtype, name, provider, body))
+            folders.setdefault(address, set()).add(folder)
 
-        for block in data.get("resource") or []:
-            for raw_type, named in block.items():
-                rtype = unquote(raw_type)
-                if not isinstance(named, dict):
-                    continue
-                for raw_name, body in named.items():
-                    name = unquote(raw_name)
-                    node_id = f"{rtype}.{name}"
-                    graph.add_node(
-                        Node(
-                            id=node_id,
-                            type=rtype,
-                            name=name,
-                            provider=_provider(rtype),
-                            source=path,
-                            tags=_tags(body if isinstance(body, dict) else {}),
-                        )
-                    )
-                    if isinstance(body, dict):
-                        bodies[node_id] = body
+    def node_id(folder: str, address: str) -> str:
+        # Separate Terraform modules can reuse the same address.
+        return f"{folder}:{address}" if len(folders.get(address, ())) > 1 else address
 
-        for block in data.get("data") or []:
-            for raw_type, named in block.items():
-                rtype = unquote(raw_type)
-                if not isinstance(named, dict):
-                    continue
-                for raw_name, body in named.items():
-                    name = unquote(raw_name)
-                    node_id = f"data.{rtype}.{name}"
-                    graph.add_node(
-                        Node(
-                            id=node_id,
-                            type=f"data.{rtype}",
-                            name=name,
-                            provider=_provider(rtype),
-                            source=path,
-                            tags=_tags(body if isinstance(body, dict) else {}),
-                        )
-                    )
-                    if isinstance(body, dict):
-                        bodies[node_id] = body
-
-        for block in data.get("module") or []:
-            for raw_name, body in block.items():
-                name = unquote(raw_name)
-                node_id = f"module.{name}"
-                graph.add_node(
-                    Node(
-                        id=node_id,
-                        type="module",
-                        name=name,
-                        provider="terraform",
-                        source=path,
-                    )
-                )
-                if isinstance(body, dict):
-                    bodies[node_id] = body
+    bodies: list[tuple[str, str, dict]] = []
+    seen: set[str] = set()
+    for path, folder, address, rtype, name, provider, body in found:
+        ident = node_id(folder, address)
+        mapping = body if isinstance(body, dict) else {}
+        graph.add_node(
+            Node(
+                id=ident,
+                type=rtype,
+                name=name,
+                provider=provider,
+                source=path,
+                tags={} if rtype == "module" else _tags(mapping),
+            )
+        )
+        if isinstance(body, dict) and ident not in seen:
+            seen.add(ident)
+            bodies.append((ident, folder, body))
 
     known = graph.node_ids()
-    for node_id, body in bodies.items():
+    for ident, folder, body in bodies:
         for text in _walk_strings(body):
-            for target in _refs_in(text):
+            for address in _refs_in(text):
+                if address not in folders:
+                    continue
+                target = node_id(folder, address)
                 if target in known:
-                    kind = "depends_on" if text.strip("${}") == target or text == target else "reference"
-                    # depends_on entries are stored as "${aws_vpc.main}"
-                    if text.startswith("${") and text.endswith("}") and text[2:-1] == target:
-                        kind = "depends_on" if _is_depends_on(body, text) else "reference"
-                    graph.add_edge(node_id, target, kind)
+                    kind = "depends_on" if _is_depends_on(body, text) else "reference"
+                    graph.add_edge(ident, target, kind)
 
 
 def _is_depends_on(body: dict, text: str) -> bool:

@@ -63,3 +63,12 @@ def test_style_can_hide_a_type():
         style=Style(hide=["aws_s3_bucket"]),
     )
     assert "aws_s3_bucket.assets" not in graph.node_ids()
+
+
+def test_terraform_modules_can_reuse_addresses():
+    module = 'resource "aws_vpc" "main" {}\nresource "aws_subnet" "app" {\n  vpc_id = aws_vpc.main.id\n}\n'
+    graph = build_graph({"a/main.tf": module, "b/main.tf": module})
+    assert len(graph.nodes) == 4
+    assert not graph.warnings
+    edges = {(e.source, e.target) for e in graph.edges}
+    assert edges == {("a:aws_subnet.app", "a:aws_vpc.main"), ("b:aws_subnet.app", "b:aws_vpc.main")}
