@@ -116,25 +116,31 @@ function layoutGraph(nodes, edges) {
   }
 
   const placed = {};
-  const colWidth = 220;
   const rowHeight = 72;
+  const ranks = Object.keys(columns).map(Number).sort((a, b) => a - b);
+  const colWidth = {};
+  for (const key of ranks) {
+    const longest = Math.max(...columns[key].map((node) => (node.label || node.id).length));
+    colWidth[key] = Math.min(320, Math.max(188, longest * 7.2 + 24));
+  }
+
+  let x = 36;
   let maxRows = 1;
-  for (const key of Object.keys(columns).map(Number).sort((a, b) => a - b)) {
+  for (const key of ranks) {
     columns[key].forEach((node, index) => {
       placed[node.id] = {
-        x: 36 + key * colWidth,
+        x,
         y: 48 + index * rowHeight,
-        w: 168,
+        w: colWidth[key],
         h: 44,
         node,
       };
     });
+    x += colWidth[key] + 56;
     maxRows = Math.max(maxRows, columns[key].length);
   }
 
-  const width = 72 + (Math.max(0, ...Object.values(rank)) + 1) * colWidth;
-  const height = 80 + maxRows * rowHeight;
-  return { placed, width, height };
+  return { placed, width: x + 16, height: 80 + maxRows * rowHeight };
 }
 
 function svgEl(name, attrs) {
@@ -160,7 +166,8 @@ function applyView(svg) {
 function fitView(svg, width, height) {
   const box = diagramEl.getBoundingClientRect();
   const scale = Math.min((box.width - 24) / width, (box.height - 24) / height, 1.2);
-  view.scale = Math.max(0.35, scale || 1);
+  // Keep labels readable. A wide diagram can be panned instead of shrunk.
+  view.scale = Math.max(0.85, scale || 1);
   view.x = 16;
   view.y = 16;
   applyView(svg);
@@ -260,8 +267,7 @@ function renderGraph(data) {
     const group = svgEl("g", { class: "node", "data-id": item.node.id });
     group.append(svgEl("rect", { x: item.x, y: item.y, width: item.w, height: item.h }));
     const label = svgEl("text", { x: item.x + 10, y: item.y + 26 });
-    const text = item.node.label || item.node.id;
-    label.textContent = text.length > 22 ? `${text.slice(0, 21)}…` : text;
+    label.textContent = item.node.label || item.node.id;
     group.append(label);
     group.addEventListener("click", (event) => {
       event.stopPropagation();
