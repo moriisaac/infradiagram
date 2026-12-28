@@ -44,9 +44,10 @@ def _kind(kind: str) -> str:
     return kind if kind in EDGE_STYLES else "reference"
 
 
-def _edge_path(a: Box, b: Box) -> str:
+def _edge_path(a: Box, b: Box, vertical: bool = False) -> str:
     gap = 4
-    if b.x >= a.x + a.w or b.x + b.w <= a.x:
+    stacked = vertical and (b.y >= a.y + a.h or b.y + b.h <= a.y)
+    if not stacked and (b.x >= a.x + a.w or b.x + b.w <= a.x):
         right = b.x >= a.x + a.w
         x1 = a.x + a.w + 2 if right else a.x - 2
         x2 = b.x - gap if right else b.x + b.w + gap
@@ -117,7 +118,7 @@ def to_svg(graph: Graph, direction: str = "LR") -> str:
         color, dash = EDGE_STYLES[kind]
         dashes = f' stroke-dasharray="{dash}"' if dash else ""
         out.append(
-            f'<path d="{_edge_path(placed.nodes[e.source], placed.nodes[e.target])}" fill="none" stroke="{color}" '
+            f'<path d="{_edge_path(placed.nodes[e.source], placed.nodes[e.target], direction in ("TB", "BT"))}" fill="none" stroke="{color}" '
             f'stroke-width="1.5" stroke-linecap="round"{dashes} marker-end="url(#arrow-{kind})"/>'
         )
     for node in graph.nodes:

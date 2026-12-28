@@ -1068,7 +1068,8 @@ function svgText(className, x, y, text, attrs) {
 
 function edgePath(from, to) {
   const gap = 4;
-  if (to.x >= from.x + from.w) {
+  const stacked = (layoutDirection === "TB" || layoutDirection === "BT") && (to.y >= from.y + from.h || to.y + to.h <= from.y);
+  if (!stacked && to.x >= from.x + from.w) {
     const x1 = from.x + from.w + 2;
     const y1 = from.y + from.h / 2;
     const x2 = to.x - gap;
@@ -1076,7 +1077,7 @@ function edgePath(from, to) {
     const mid = (x1 + x2) / 2;
     return `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
   }
-  if (to.x + to.w <= from.x) {
+  if (!stacked && to.x + to.w <= from.x) {
     const x1 = from.x - 2;
     const y1 = from.y + from.h / 2;
     const x2 = to.x + to.w + gap;
