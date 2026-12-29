@@ -20,6 +20,8 @@ REGION = re.compile(r"""["']?region["']?\s*[:=]\s*["']?([a-z]{2}(?:-[a-z]+)+-\d|
 
 
 def category_for(resource_type: str) -> str:
+    if resource_type == "service":
+        return "Compute"
     lower = resource_type.lower()
     for name, needles in CATEGORIES:
         if any(needle in lower for needle in needles):
@@ -37,8 +39,9 @@ def scopes_for(nodes: list[Node], files: dict[str, str] | None = None) -> dict[s
     fallback = next(iter(regions.values()), "default")
     scopes = {}
     for node in nodes:
-        if node.provider == "kubernetes":
-            parts = node.id.rsplit(":", 1)[-1].split("/")
+        if node.provider in ("kubernetes", "service"):
+            ident = node.body.get("lead", node.id) if node.provider == "service" else node.id
+            parts = ident.rsplit(":", 1)[-1].split("/")
             scopes[node.id] = f"ns: {parts[0] if len(parts) == 3 else 'default'}"
         else:
             scopes[node.id] = regions.get(node.source, fallback)

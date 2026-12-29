@@ -21,7 +21,8 @@ BUILTIN_PATTERNS = {
     "email": r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",
 }
 MASK = "[redacted]"
-KEYS = {"title", "ignore", "hide", "group_by", "direction", "redact"}
+KEYS = {"title", "ignore", "hide", "group_by", "direction", "redact", "view"}
+VIEWS = ("resources", "services")
 REDACT_KEYS = {"tags", "patterns"}
 
 
@@ -32,6 +33,7 @@ class Config:
     hide: list[str] = field(default_factory=list)
     group_by: str | None = None
     direction: str = "LR"
+    view: str = "resources"
     redact_tags: list[str] = field(default_factory=list)
     redact_patterns: list[re.Pattern] = field(default_factory=list)
     path: Path | None = None
@@ -94,6 +96,10 @@ def load_config(text: str) -> Config:
     if direction not in DIRECTIONS:
         raise ValueError("direction must be LR, RL, TB, or BT")
 
+    view = _string(data, "view") or "resources"
+    if view not in VIEWS:
+        raise ValueError("view must be resources or services")
+
     redact = data.get("redact") or {}
     if not isinstance(redact, dict):
         raise ValueError("redact must be a mapping with tags and patterns")
@@ -107,6 +113,7 @@ def load_config(text: str) -> Config:
         hide=_strings(data, "hide"),
         group_by=group_by or None,
         direction=direction,
+        view=view,
         redact_tags=_strings(redact, "tags"),
         redact_patterns=[_pattern(p) for p in _strings(redact, "patterns")],
     )

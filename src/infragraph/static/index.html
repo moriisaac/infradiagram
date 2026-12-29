@@ -129,17 +129,29 @@
       </div>
 
       <div class="rail-foot">
-        <div>
-          <label for="group-by">Group by</label>
-          <div class="select-wrap">
-            <select id="group-by">
-              <option value="">None</option>
-              <option value="type">Resource Type</option>
-              <option value="provider">Provider</option>
-              <option value="scope">Region / Namespace</option>
-              <option value="folder">Folder</option>
-            </select>
-            <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+        <div class="foot-row">
+          <div>
+            <label for="view">View</label>
+            <div class="select-wrap">
+              <select id="view">
+                <option value="resources">Resources</option>
+                <option value="services">Services</option>
+              </select>
+              <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+            </div>
+          </div>
+          <div>
+            <label for="group-by">Group by</label>
+            <div class="select-wrap">
+              <select id="group-by">
+                <option value="">None</option>
+                <option value="type">Resource Type</option>
+                <option value="provider">Provider</option>
+                <option value="scope">Region / Namespace</option>
+                <option value="folder">Folder</option>
+              </select>
+              <svg class="icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+            </div>
           </div>
         </div>
         <div class="actions">
