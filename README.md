@@ -121,6 +121,17 @@ infradiagram draw ./infra --view services -o services.svg
 
 Set `view: services` in `.infradiagram.yml` to make it the default, or pick Services in the web UI.
 
+## Dependency queries
+
+`--focus` draws one resource and what it connects to. `dependencies` follows what it relies on, and `dependents` follows what relies on it.
+
+```bash
+infradiagram draw ./infra --focus aws_db_instance.main --scope dependents -o impact.svg
+infradiagram draw ./infra --focus web --scope dependencies --depth 2
+```
+
+In the web UI, select a resource and use Trace in the inspector.
+
 ## Repository settings
 
 Commit a `.infradiagram.yml` at the root of your repository so everyone gets the same diagram. The CLI looks for it in the target folder and its parents, up to the repository root. The web UI uses it when the folder you load contains one.
