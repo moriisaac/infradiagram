@@ -9,22 +9,22 @@ from infragraph.services import owner_of
 
 MARGIN = 32
 CATEGORY_COLORS = {
-    "Network": "#3b82f6", "Compute": "#8b5cf6", "Config": "#10b981", "Scaling": "#f59e0b",
-    "Security": "#ef4444", "Database": "#06b6d4", "Storage": "#14b8a6", "Messaging": "#ec4899",
-    "Other": "#94a3b8",
+    "Network": "#4a6f8a", "Compute": "#6b5b7b", "Config": "#6f7f5a", "Scaling": "#a07a3c",
+    "Security": "#9a5a52", "Database": "#4f7f7a", "Storage": "#7d6e5d", "Messaging": "#8a6a78",
+    "Other": "#a3a8ad",
 }
 EDGE_STYLES = {
-    "traffic": ("#3b82f6", ""),
-    "scaling": ("#f59e0b", "6 4"),
-    "identity": ("#64748b", "1 4"),
-    "reference": ("#94a3b8", "4 4"),
-    "depends_on": ("#94a3b8", "8 4 2 4"),
+    "traffic": ("#4a6f8a", ""),
+    "scaling": ("#a07a3c", "6 4"),
+    "identity": ("#7a8088", "1 4"),
+    "reference": ("#a3a8ad", "4 4"),
+    "depends_on": ("#a3a8ad", "8 4 2 4"),
 }
-TECH_COLORS = {"SVC": ("#e0e7ff", "#4338ca"), "TF": ("#f3e8ff", "#7e22ce"), "CFN": ("#ffedd5", "#c2410c"), "K8S": ("#dbeafe", "#1d4ed8")}
+TECH_COLORS = {"SVC": ("#e8edf2", "#1e3a5f"), "TF": ("#f1ebf8", "#7b42bc"), "CFN": ("#fcf1e8", "#c2621a"), "K8S": ("#eaf0fc", "#326ce5")}
 STATUS_STYLES = {
-    "added": ("#16a34a", "#f0fdf4", "+"),
-    "modified": ("#d97706", "#fffbeb", "~"),
-    "removed": ("#dc2626", "#fef2f2", "−"),
+    "added": ("#4f7a52", "#f2f6f1", "+"),
+    "modified": ("#a07a3c", "#faf6ee", "~"),
+    "removed": ("#a0504a", "#faf1f0", "−"),
 }
 SANS = "Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
@@ -96,7 +96,7 @@ def _node(node: Node, b: Box, dim: bool = False) -> str:
         f'<rect x="{_n(x)}" y="{_n(y)}" width="{_n(b.w)}" height="{_n(b.h)}" rx="10" fill="{fill}" stroke="{stroke}" stroke-width="{width}"/>'
         f'<rect x="{_n(x + 10)}" y="{_n(y + 9)}" width="{pill}" height="15" rx="4" fill="{bg}"/>'
         f'<text x="{_n(x + 10 + pill / 2)}" y="{_n(y + 20)}" text-anchor="middle" font-family="{MONO}" font-size="9" font-weight="600" fill="{ink}">{tech}</text>'
-        f'<circle cx="{_n(x + b.w - 16 - len(category) * 6)}" cy="{_n(y + 16.5)}" r="3" fill="{CATEGORY_COLORS.get(category, "#94a3b8")}"/>'
+        f'<circle cx="{_n(x + b.w - 16 - len(category) * 6)}" cy="{_n(y + 16.5)}" r="3" fill="{CATEGORY_COLORS.get(category, "#a3a8ad")}"/>'
         f'<text x="{_n(x + b.w - 10)}" y="{_n(y + 20)}" text-anchor="end" font-family="{MONO}" font-size="10" fill="#64748b">{escape(category)}</text>'
         f'<text x="{_n(x + 10)}" y="{_n(y + 40)}" font-family="{SANS}" font-size="12" font-weight="600" fill="#0f172a">{escape(_clip(name, 26))}</text>'
         f'<text x="{_n(x + 10)}" y="{_n(y + 54)}" font-family="{MONO}" font-size="10" fill="#64748b">{escape(_clip(_subtitle(node), 28))}</text>'

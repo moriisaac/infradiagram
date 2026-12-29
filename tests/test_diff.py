@@ -74,7 +74,7 @@ def test_cli_diff_against_a_git_ref(tmp_path):
 
     svg, summary = tmp_path / "out" / "diff.svg", tmp_path / "out" / "summary.md"
     assert runner.invoke(app, ["diff", str(infra), "-b", "HEAD", "-o", str(svg), "--summary", str(summary)]).exit_code == 0
-    assert "#16a34a" in svg.read_text() and "```mermaid" in summary.read_text()
+    assert "#4f7a52" in svg.read_text() and "```mermaid" in summary.read_text()
 
     data = json.loads(runner.invoke(app, ["diff", str(infra), "-b", "HEAD", "-f", "json"]).stdout)
     assert len(data["nodes"]) == 3

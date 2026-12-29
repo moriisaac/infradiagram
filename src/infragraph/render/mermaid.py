@@ -37,9 +37,9 @@ def to_mermaid(graph: Graph, direction: str = "LR") -> str:
         else:
             lines.append(f"  {left} --> {right}")
     styles = {
-        "added": "fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#0f172a",
-        "modified": "fill:#fffbeb,stroke:#d97706,stroke-width:2px,color:#0f172a",
-        "removed": "fill:#fef2f2,stroke:#dc2626,stroke-width:2px,color:#0f172a",
+        "added": "fill:#f2f6f1,stroke:#4f7a52,stroke-width:2px,color:#0f172a",
+        "modified": "fill:#faf6ee,stroke:#a07a3c,stroke-width:2px,color:#0f172a",
+        "removed": "fill:#faf1f0,stroke:#a0504a,stroke-width:2px,color:#0f172a",
     }
     for status, style in styles.items():
         ids = [mermaid_id(n.id, used) for n in graph.nodes if n.status == status]
@@ -48,6 +48,6 @@ def to_mermaid(graph: Graph, direction: str = "LR") -> str:
             lines.append(f"  class {','.join(ids)} {status}")
     for i, edge in enumerate(graph.edges):
         if edge.status in ("added", "removed"):
-            color = "#16a34a" if edge.status == "added" else "#dc2626"
+            color = "#4f7a52" if edge.status == "added" else "#a0504a"
             lines.append(f"  linkStyle {i} stroke:{color},stroke-width:2px")
     return "\n".join(lines) + "\n"
