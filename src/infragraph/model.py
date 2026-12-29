@@ -12,6 +12,8 @@ class Node:
     source: str
     group: str | None = None
     tags: dict[str, str] = field(default_factory=dict)
+    body: dict = field(default_factory=dict, repr=False, compare=False)
+    status: str | None = None
 
     def label(self) -> str:
         return f"{self.type}.{self.name}" if self.provider != "kubernetes" else f"{self.type}/{self.name}"
@@ -22,6 +24,7 @@ class Edge:
     source: str
     target: str
     kind: str
+    status: str | None = None
 
 
 @dataclass

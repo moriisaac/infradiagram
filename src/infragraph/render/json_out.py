@@ -16,10 +16,14 @@ def to_dict(graph: Graph) -> dict:
                 "group": n.group,
                 "tags": n.tags,
                 "label": n.label(),
+                **({"status": n.status} if n.status else {}),
             }
             for n in graph.nodes
         ],
-        "edges": [{"from": e.source, "to": e.target, "kind": e.kind} for e in graph.edges],
+        "edges": [
+            {"from": e.source, "to": e.target, "kind": e.kind, **({"status": e.status} if e.status else {})}
+            for e in graph.edges
+        ],
         "warnings": graph.warnings,
     }
 

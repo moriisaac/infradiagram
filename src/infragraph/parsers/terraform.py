@@ -119,6 +119,7 @@ def parse_terraform(files: dict[str, str], graph: Graph) -> None:
                 provider=provider,
                 source=path,
                 tags={} if rtype == "module" else _tags(mapping),
+                body=mapping,
             )
         )
         if isinstance(body, dict) and ident not in seen:

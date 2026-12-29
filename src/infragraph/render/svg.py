@@ -20,6 +20,11 @@ EDGE_STYLES = {
     "depends_on": ("#94a3b8", "8 4 2 4"),
 }
 TECH_COLORS = {"TF": ("#f3e8ff", "#7e22ce"), "CFN": ("#ffedd5", "#c2410c"), "K8S": ("#dbeafe", "#1d4ed8")}
+STATUS_STYLES = {
+    "added": ("#16a34a", "#f0fdf4", "+"),
+    "modified": ("#d97706", "#fffbeb", "~"),
+    "removed": ("#dc2626", "#fef2f2", "−"),
+}
 SANS = "Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
@@ -65,20 +70,24 @@ def _edge_path(a: Box, b: Box, vertical: bool = False) -> str:
     return f"M{p[0]} {p[1]}C{p[2]} {p[3]} {p[4]} {p[5]} {p[6]} {p[7]}"
 
 
-def _node(node: Node, b: Box) -> str:
+def _node(node: Node, b: Box, dim: bool = False) -> str:
     tech = _tech(node)
     bg, ink = TECH_COLORS[tech]
     category = category_for(node.type)
     pill = len(tech) * 6 + 10
     x, y = b.x, b.y
+    stroke, fill, mark = STATUS_STYLES.get(node.status or "", ("#e2e8f0", "#ffffff", ""))
+    opacity = ' opacity="0.45"' if dim else ""
+    width = "2" if mark else "1"
+    name = f"{mark} {node.name}" if mark else node.name
     return (
-        f"<g><title>{escape(node.label())}</title>"
-        f'<rect x="{_n(x)}" y="{_n(y)}" width="{_n(b.w)}" height="{_n(b.h)}" rx="10" fill="#ffffff" stroke="#e2e8f0"/>'
+        f"<g{opacity}><title>{escape(node.label())}{f' ({node.status})' if mark else ''}</title>"
+        f'<rect x="{_n(x)}" y="{_n(y)}" width="{_n(b.w)}" height="{_n(b.h)}" rx="10" fill="{fill}" stroke="{stroke}" stroke-width="{width}"/>'
         f'<rect x="{_n(x + 10)}" y="{_n(y + 9)}" width="{pill}" height="15" rx="4" fill="{bg}"/>'
         f'<text x="{_n(x + 10 + pill / 2)}" y="{_n(y + 20)}" text-anchor="middle" font-family="{MONO}" font-size="9" font-weight="600" fill="{ink}">{tech}</text>'
         f'<circle cx="{_n(x + b.w - 16 - len(category) * 6)}" cy="{_n(y + 16.5)}" r="3" fill="{CATEGORY_COLORS.get(category, "#94a3b8")}"/>'
         f'<text x="{_n(x + b.w - 10)}" y="{_n(y + 20)}" text-anchor="end" font-family="{MONO}" font-size="10" fill="#64748b">{escape(category)}</text>'
-        f'<text x="{_n(x + 10)}" y="{_n(y + 40)}" font-family="{SANS}" font-size="12" font-weight="600" fill="#0f172a">{escape(_clip(node.name, 26))}</text>'
+        f'<text x="{_n(x + 10)}" y="{_n(y + 40)}" font-family="{SANS}" font-size="12" font-weight="600" fill="#0f172a">{escape(_clip(name, 26))}</text>'
         f'<text x="{_n(x + 10)}" y="{_n(y + 54)}" font-family="{MONO}" font-size="10" fill="#64748b">{escape(_clip(node.type, 28))}</text>'
         "</g>"
     )
@@ -88,7 +97,10 @@ def to_svg(graph: Graph, direction: str = "LR") -> str:
     placed = layout(graph, direction)
     top = MARGIN + (32 if graph.title else 0)
     width = placed.width + 2 * MARGIN
-    height = placed.height + top + MARGIN
+    diffed = any(n.status for n in graph.nodes) or any(e.status for e in graph.edges)
+    height = placed.height + top + MARGIN + (28 if diffed else 0)
+    if diffed:
+        width = max(width, 340)
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{_n(width)}" height="{_n(height)}" viewBox="0 0 {_n(width)} {_n(height)}">',
         "<defs>",
@@ -96,6 +108,11 @@ def to_svg(graph: Graph, direction: str = "LR") -> str:
     for kind, (color, _) in EDGE_STYLES.items():
         out.append(
             f'<marker id="arrow-{kind}" viewBox="0 0 10 12" refX="8" refY="6" markerWidth="10" markerHeight="12" '
+            f'markerUnits="userSpaceOnUse" orient="auto"><path d="M3 1l5 5-5 5" fill="none" stroke="{color}" stroke-width="1.5"/></marker>'
+        )
+    for status, (color, _, _) in STATUS_STYLES.items():
+        out.append(
+            f'<marker id="arrow-{status}" viewBox="0 0 10 12" refX="8" refY="6" markerWidth="10" markerHeight="12" '
             f'markerUnits="userSpaceOnUse" orient="auto"><path d="M3 1l5 5-5 5" fill="none" stroke="{color}" stroke-width="1.5"/></marker>'
         )
     out.append("</defs>")
@@ -109,20 +126,27 @@ def to_svg(graph: Graph, direction: str = "LR") -> str:
             f'<text x="{_n(g.x + 12)}" y="{_n(g.y + 18)}" font-family="{MONO}" font-size="10" font-weight="600" fill="#475569">{escape(_clip(name.upper(), max(8, int(g.w / 7))))}</text>'
         )
     seen: set[tuple[str, str]] = set()
-    for e in graph.edges:
+    for e in sorted(graph.edges, key=lambda e: e.status is None):
         key = (e.source, e.target)
         if key in seen or e.source not in placed.nodes or e.target not in placed.nodes:
             continue
         seen.add(key)
         kind = _kind(e.kind)
         color, dash = EDGE_STYLES[kind]
+        if e.status in STATUS_STYLES:
+            kind, color = e.status, STATUS_STYLES[e.status][0]
+        fade = ' opacity="0.35"' if diffed and not e.status else ""
         dashes = f' stroke-dasharray="{dash}"' if dash else ""
         out.append(
             f'<path d="{_edge_path(placed.nodes[e.source], placed.nodes[e.target], direction in ("TB", "BT"))}" fill="none" stroke="{color}" '
-            f'stroke-width="1.5" stroke-linecap="round"{dashes} marker-end="url(#arrow-{kind})"/>'
+            f'stroke-width="1.5" stroke-linecap="round"{dashes}{fade} marker-end="url(#arrow-{kind})"/>'
         )
     for node in graph.nodes:
-        out.append(_node(node, placed.nodes[node.id]))
+        out.append(_node(node, placed.nodes[node.id], diffed and not node.status))
     out.append("</g>")
+    if diffed:
+        y = height - MARGIN + 8
+        for i, (status, (color, _, mark)) in enumerate(STATUS_STYLES.items()):
+            out.append(f'<text x="{MARGIN + i * 100}" y="{_n(y)}" font-family="{MONO}" font-size="11" font-weight="600" fill="{color}">{mark} {status}</text>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
