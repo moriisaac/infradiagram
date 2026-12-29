@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
 
+from infragraph.config import CONFIG_NAMES, Config, redact_graph
 from infragraph.grouping import apply_style, group_graph
 from infragraph.ingest import content_kind, looks_binary, skip_reason
 from infragraph.model import Graph
@@ -15,7 +16,7 @@ class ProjectError(Exception):
     pass
 
 
-def read_path(root: Path) -> dict[str, str]:
+def read_path(root: Path, config: Config | None = None) -> dict[str, str]:
     root = root.resolve()
     if not root.exists():
         raise ProjectError(f"{root} does not exist")
@@ -24,12 +25,17 @@ def read_path(root: Path) -> dict[str, str]:
         files[root.name] = root.read_text(encoding="utf-8")
         return files
 
+    base = config.path.parent if config and config.path else root
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
         rel = path.relative_to(root).as_posix()
         if skip_reason(rel):
             continue
+        if config and config.ignore:
+            scoped = path.relative_to(base).as_posix() if path.is_relative_to(base) else rel
+            if config.ignores(scoped):
+                continue
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
@@ -56,7 +62,7 @@ def select_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
     skipped: list[str] = []
     others: dict[str, str] = {}
     for path, content in normalize_files(files).items():
-        if skip_reason(path) or looks_binary(content):
+        if skip_reason(path) or looks_binary(content) or PurePosixPath(path).name in CONFIG_NAMES:
             skipped.append(path)
         elif content_kind(path, content):
             kept[path] = content
@@ -71,7 +77,12 @@ def select_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
     return kept, skipped
 
 
-def build_graph(files: dict[str, str], style: Style | None = None, group_by: str | None = None) -> Graph:
+def build_graph(
+    files: dict[str, str],
+    style: Style | None = None,
+    group_by: str | None = None,
+    config: Config | None = None,
+) -> Graph:
     files, skipped = select_files(files)
     if not files:
         raise ProjectError("no infrastructure files to read")
@@ -98,10 +109,13 @@ def build_graph(files: dict[str, str], style: Style | None = None, group_by: str
         raise ProjectError("no Terraform, CloudFormation, or Kubernetes resources found")
 
     style = style or Style()
-    apply_style(graph, style.hide, style.title)
-    chosen = group_by or style.group_by
+    config = config or Config()
+    apply_style(graph, [*config.hide, *style.hide], style.title or config.title)
+    chosen = group_by or style.group_by or config.group_by
     if chosen:
         group_graph(graph, chosen, files)
     if not graph.nodes:
-        raise ProjectError("every resource was hidden by the style file")
-    return graph
+        raise ProjectError("every resource was hidden by the style or config file")
+    graph.nodes.sort(key=lambda n: (n.source, n.id))
+    graph.edges.sort(key=lambda e: (e.source, e.target, e.kind))
+    return redact_graph(graph, config)

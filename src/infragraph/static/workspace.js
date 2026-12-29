@@ -51,6 +51,9 @@ let busy = null;
 let failure = null;
 let scanToken = 0;
 let samplesOpen = false;
+let repoConfig = null;
+let layoutDirection = "LR";
+let redacted = false;
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -118,7 +121,7 @@ function syncControls() {
   paintCanvasState();
   emptyState.hidden = Boolean(lastGraph) || Boolean(pendingGraph) || !stateEl.hidden;
   const custom = !activeSample && files.size > 0;
-  const title = custom ? `Custom (${formatCount(files.size)} file${files.size === 1 ? "" : "s"})` : diagramTitle;
+  const title = custom && repoConfig?.title ? repoConfig.title : custom ? `Custom (${formatCount(files.size)} file${files.size === 1 ? "" : "s"})` : diagramTitle;
   document.getElementById("diagram-title").textContent = title;
   const dot = document.getElementById("diagram-dot");
   dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#10B981" : "";
@@ -348,7 +351,55 @@ function resetFileFilters() {
   });
 }
 
+function clearConfig() {
+  if (!repoConfig) return;
+  repoConfig = null;
+  const select = document.getElementById("group-by");
+  select.querySelector("[data-config]")?.remove();
+  select.value = "";
+}
+
+function globPattern(pattern) {
+  const body = escapeRegex(pattern).replace(/\\\*/g, ".*").replace(/\\\?/g, ".");
+  return new RegExp(`^${body}$`);
+}
+
+function configIgnores(path) {
+  if (!repoConfig || !path.startsWith(repoConfig.prefix)) return false;
+  const parts = path.slice(repoConfig.prefix.length).split("/");
+  const prefixes = parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+  return repoConfig.ignore.some((rule) => (rule.scoped ? prefixes : parts).some((item) => rule.test.test(item)));
+}
+
+async function loadConfig(path, file) {
+  const content = await file.text();
+  const res = await fetch("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not read .infradiagram.yml");
+  clearConfig();
+  const base = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+  const ignore = (data.ignore || [])
+    .map((rule) => rule.replace(/^\/+|\/+$/g, ""))
+    .filter(Boolean)
+    .map((rule) => ({ scoped: rule.includes("/"), test: globPattern(rule) }));
+  repoConfig = { path, content, prefix: base, ignore, title: data.title };
+  const select = document.getElementById("group-by");
+  if (data.group_by) {
+    if (!Array.from(select.options).some((option) => option.value === data.group_by)) {
+      const option = new Option(`Tag: ${data.group_by.slice(4)}`, data.group_by);
+      option.dataset.config = "true";
+      select.append(option);
+    }
+    select.value = data.group_by;
+  }
+}
+
 function resetScan() {
+  clearConfig();
   ignoredPaths = [];
   sawGit = false;
   showIgnored = false;
@@ -386,11 +437,24 @@ async function scanFiles(entries) {
   const others = new Map();
   const candidates = [];
   const seen = new Set(ignoredPaths);
+  const configEntry = entries
+    .filter((entry) => /(^|\/)\.infradiagram\.ya?ml$/.test(cleanPath(entry.path)) && !skipReason(entry.path))
+    .sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0];
+  if (configEntry) {
+    try {
+      await loadConfig(cleanPath(configEntry.path), configEntry.file);
+    } catch (err) {
+      if (token !== scanToken) return;
+      fail("Could not read .infradiagram.yml", err.message);
+      return;
+    }
+    if (token !== scanToken) return;
+  }
   for (const entry of entries) {
     const path = cleanPath(entry.path);
-    if (seen.has(path)) continue;
+    if (seen.has(path) || entry === configEntry) continue;
     seen.add(path);
-    const skip = Boolean(skipReason(path)) || entry.file.size > MAX_FILE_BYTES;
+    const skip = Boolean(skipReason(path)) || entry.file.size > MAX_FILE_BYTES || configIgnores(path);
     noteScan(path, skip);
     if (!skip) candidates.push({ path, file: entry.file });
   }
@@ -495,7 +559,7 @@ const FALLBACK_SAMPLES = [
   { id: "kustomize-shop", label: "Kustomize shop overlay", detail: "A deployment, service, config map, and secret.", tech: "K8S" },
 ];
 
-const API_VERSION = 2;
+const API_VERSION = 3;
 const STALE = "The running server is older than this page. Stop infradiagram serve and start it again.";
 
 async function loadSamples() {
@@ -628,6 +692,7 @@ function escapeRegex(value) {
 }
 
 function definitionFor(node) {
+  if (redacted) return "";
   const text = drawnFiles.get(node.source) || "";
   if (!text) return "";
   const tech = nodeTech(node);
@@ -979,7 +1044,8 @@ function syncClusterBack() {
 
 function layoutInWorker(nodes, edges) {
   const compact = compactLayout;
-  if (nodes.length < 180 || typeof Worker === "undefined") return Promise.resolve(layoutGraph(nodes, edges, compact));
+  const direction = layoutDirection;
+  if (nodes.length < 180 || typeof Worker === "undefined") return Promise.resolve(layoutGraph(nodes, edges, compact, direction));
   return new Promise((resolve) => {
     const worker = new Worker(document.querySelector('script[src*="/static/diagram-layout.js"]').src);
     worker.onmessage = (event) => {
@@ -988,9 +1054,9 @@ function layoutInWorker(nodes, edges) {
     };
     worker.onerror = () => {
       worker.terminate();
-      resolve(layoutGraph(nodes, edges, compact));
+      resolve(layoutGraph(nodes, edges, compact, direction));
     };
-    worker.postMessage({ nodes, edges, compact });
+    worker.postMessage({ nodes, edges, compact, direction });
   });
 }
 
@@ -1002,7 +1068,8 @@ function svgText(className, x, y, text, attrs) {
 
 function edgePath(from, to) {
   const gap = 4;
-  if (to.x >= from.x + from.w) {
+  const stacked = (layoutDirection === "TB" || layoutDirection === "BT") && (to.y >= from.y + from.h || to.y + to.h <= from.y);
+  if (!stacked && to.x >= from.x + from.w) {
     const x1 = from.x + from.w + 2;
     const y1 = from.y + from.h / 2;
     const x2 = to.x - gap;
@@ -1010,7 +1077,7 @@ function edgePath(from, to) {
     const mid = (x1 + x2) / 2;
     return `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
   }
-  if (to.x + to.w <= from.x) {
+  if (!stacked && to.x + to.w <= from.x) {
     const x1 = from.x - 2;
     const y1 = from.y + from.h / 2;
     const x2 = to.x + to.w + gap;
@@ -1343,7 +1410,8 @@ async function draw(message) {
       signal: controller.signal,
       body: JSON.stringify({
         files: Array.from(snapshot.entries()).map(([path, content]) => ({ path, content })),
-        group_by: document.getElementById("group-by").value || null,
+        group_by: document.getElementById("group-by").value || (repoConfig ? "none" : null),
+        config: repoConfig ? { path: repoConfig.path, content: repoConfig.content } : null,
       }),
     });
     data = await res.json().catch(() => ({}));
@@ -1368,6 +1436,8 @@ async function draw(message) {
     return;
   }
   drawnFiles = snapshot;
+  layoutDirection = data.direction || "LR";
+  redacted = Boolean(data.redacted);
   lastMermaid = data.mermaid || "";
   lastDot = data.dot || "";
   mermaidSource.textContent = lastMermaid;

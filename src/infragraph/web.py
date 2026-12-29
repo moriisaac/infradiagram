@@ -9,8 +9,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from infragraph.config import Config, load_config
 from infragraph.grouping import category_for, scopes_for
-from infragraph.ingest import saw_git
+from infragraph.ingest import normalize_path, saw_git
 from infragraph.project import ProjectError, build_graph, normalize_files, read_path, select_files
 from infragraph.render import render
 from infragraph.render.json_out import to_dict
@@ -22,7 +23,7 @@ MAX_SCANNED_FILES = 30_000
 MAX_FILE_BYTES = 1_000_000
 MAX_TOTAL_BYTES = 32_000_000
 
-API_VERSION = 2
+API_VERSION = 3
 ASSET = re.compile(r'"/static/([\w.-]+\.(?:css|js))"')
 
 app = FastAPI(title="infradiagram")
@@ -51,7 +52,28 @@ class RenderIn(BaseModel):
     files: list[FileIn] = Field(default_factory=list)
     group_by: str | None = None
     style: str | None = None
+    config: FileIn | None = None
     format: str = "mermaid"
+
+
+class ConfigIn(BaseModel):
+    content: str
+
+
+def _config(text: str) -> Config:
+    if len(text) > 100_000:
+        raise HTTPException(status_code=413, detail=".infradiagram.yml is too large")
+    try:
+        return load_config(text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f".infradiagram.yml: {exc}") from exc
+
+
+@app.post("/api/config")
+def api_config(payload: ConfigIn, request: Request) -> dict:
+    _check_site(request)
+    config = _config(payload.content)
+    return {"title": config.title, "group_by": config.group_by, "direction": config.direction, "ignore": config.ignore}
 
 
 def _examples_dir() -> Path:
@@ -130,6 +152,15 @@ def api_render(payload: RenderIn, request: Request) -> dict:
     incoming: dict[str, str] = {}
     for item in payload.files:
         incoming[item.path] = item.content
+    config = Config()
+    if payload.config:
+        config = _config(payload.config.content)
+        base = normalize_path(payload.config.path).rpartition("/")[0]
+        prefix = f"{base}/" if base else ""
+        for path in list(incoming):
+            clean = normalize_path(path)
+            if clean.startswith(prefix) and config.ignores(clean[len(prefix):]):
+                del incoming[path]
     files, skipped = select_files(incoming)
     if len(files) > MAX_FILES:
         raise HTTPException(
@@ -158,7 +189,10 @@ def api_render(payload: RenderIn, request: Request) -> dict:
 
     fmt = payload.format if payload.format in {"mermaid", "dot", "json"} else "mermaid"
     try:
-        graph = build_graph(files, style=style or Style(), group_by=payload.group_by or None)
+        if payload.group_by == "none":
+            config.group_by = None
+            payload.group_by = None
+        graph = build_graph(files, style=style or Style(), group_by=payload.group_by or None, config=config)
     except (ProjectError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     for path in oversized:
@@ -170,9 +204,11 @@ def api_render(payload: RenderIn, request: Request) -> dict:
         node["category"] = category_for(node["type"])
         node["scope"] = scopes[node["id"]]
     data["api"] = API_VERSION
-    data["mermaid"] = render(graph, "mermaid")
-    data["dot"] = render(graph, "dot")
-    data["output"] = data[fmt] if fmt in data else render(graph, fmt)
+    data["direction"] = config.direction
+    data["redacted"] = bool(config.redact_tags or config.redact_patterns)
+    data["mermaid"] = render(graph, "mermaid", config.direction)
+    data["dot"] = render(graph, "dot", config.direction)
+    data["output"] = data[fmt] if fmt in data else render(graph, fmt, config.direction)
     data["scan"] = {
         "scanned": len(normalize_files(incoming)),
         "kept": len(files),

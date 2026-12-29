@@ -122,3 +122,26 @@ def test_api_keeps_kustomize_patches_without_api_version():
     body = client.post("/api/render", json={"files": files}).json()
     assert body["scan"]["kept"] == 3
     assert body["nodes"][0]["tags"] == {"team": "core"}
+
+
+def test_draw_writes_svg_and_follows_the_extension(tmp_path):
+    source = str(ROOT / "examples" / "terraform-web")
+    svg = tmp_path / "docs" / "arch.svg"
+    assert runner.invoke(app, ["draw", source, "-o", str(svg)]).exit_code == 0
+    assert svg.read_text().startswith("<svg")
+    mmd = tmp_path / "arch.mmd"
+    assert runner.invoke(app, ["draw", source, "-o", str(mmd), "-d", "tb"]).exit_code == 0
+    assert mmd.read_text().startswith("flowchart TB")
+    assert runner.invoke(app, ["draw", source, "-o", str(tmp_path / "arch.png")]).exit_code == 1
+
+
+def test_draw_uses_repo_config(tmp_path):
+    (tmp_path / "main.tf").write_text('resource "aws_vpc" "main" {}\n')
+    (tmp_path / ".infradiagram.yml").write_text("direction: TB\ngroup_by: type\n")
+    out = tmp_path / "arch.mmd"
+    assert runner.invoke(app, ["draw", str(tmp_path), "-o", str(out)]).exit_code == 0
+    assert out.read_text().startswith("flowchart TB") and "Network" in out.read_text()
+    assert runner.invoke(app, ["draw", str(tmp_path), "-o", str(out), "--no-config"]).exit_code == 0
+    assert out.read_text().startswith("flowchart LR")
+    (tmp_path / ".infradiagram.yml").write_text("oops: 1\n")
+    assert runner.invoke(app, ["draw", str(tmp_path)]).exit_code == 1
