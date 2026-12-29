@@ -26,7 +26,6 @@ let drag = null;
 let activeSample = null;
 let diagramTitle = "Untitled diagram";
 let ignoredPaths = [];
-let scannedCount = 0;
 let sawGit = false;
 let showIgnored = false;
 let fileQuery = "";
@@ -51,6 +50,7 @@ const stateEl = document.getElementById("canvas-state");
 let busy = null;
 let failure = null;
 let scanToken = 0;
+let samplesOpen = false;
 
 function face(action) {
   const api = window.infradiagramFace;
@@ -123,6 +123,13 @@ function syncControls() {
   const dot = document.getElementById("diagram-dot");
   dot.style.backgroundColor = activeSample ? TECH_COLORS[sampleTech[activeSample]] || "" : custom ? "#10B981" : "";
   document.getElementById("change-source").hidden = files.size === 0 && ignoredPaths.length === 0;
+  const toggle = document.getElementById("toggle-samples");
+  if (!custom) samplesOpen = false;
+  sidebar.classList.toggle("custom", custom && !samplesOpen);
+  toggle.hidden = !custom;
+  toggle.textContent = samplesOpen ? "Hide" : "Show";
+  toggle.setAttribute("aria-expanded", !custom || samplesOpen ? "true" : "false");
+  document.getElementById("samples").hidden = custom && !samplesOpen;
 }
 
 function paintCanvasState() {
@@ -147,7 +154,7 @@ function paintCanvasState() {
   } else if (!lastGraph && !pendingGraph && ignoredPaths.length) {
     mode = "error";
     title = "No infrastructure files found";
-    copy = `None of the ${noun(scannedCount, "file")} looked like Terraform, CloudFormation, or Kubernetes.`;
+    copy = `None of the ${noun(ignoredPaths.length, "file")} looked like Terraform, CloudFormation, or Kubernetes.`;
   }
   stateEl.hidden = !mode;
   if (!mode) return;
@@ -289,9 +296,7 @@ function renderFileList() {
   const gitNotice = document.getElementById("git-notice");
   const ignoredToggle = document.getElementById("toggle-ignored");
   document.getElementById("scan-box").hidden = ignoredPaths.length === 0;
-  if (scannedCount) {
-    summary.textContent = `${noun(Math.max(scannedCount, files.size + ignoredPaths.length), "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
-  }
+  summary.textContent = `${noun(files.size + ignoredPaths.length, "file")} scanned → ${noun(files.size, "infrastructure file")} (${ignoredPaths.length.toLocaleString()} ignored)`;
   gitNotice.hidden = !sawGit;
   tools.hidden = files.size < 6 && !fileQuery && fileFilter === "all";
   ignoredToggle.hidden = ignoredPaths.length === 0;
@@ -300,12 +305,11 @@ function renderFileList() {
   fileListEl.hidden = visibleRows.length === 0;
   fileListEl.innerHTML = `<div class="file-window"></div>`;
   fileListEl.scrollTop = 0;
-  paintFileWindow();
   syncControls();
+  paintFileWindow();
 }
 
 function noteScan(path, ignored) {
-  scannedCount += 1;
   if (path.split("/").includes(".git")) sawGit = true;
   if (ignored) ignoredPaths.push(cleanPath(path));
 }
@@ -346,7 +350,6 @@ function resetFileFilters() {
 
 function resetScan() {
   ignoredPaths = [];
-  scannedCount = 0;
   sawGit = false;
   showIgnored = false;
 }
@@ -382,8 +385,11 @@ async function scanFiles(entries) {
   startCustom();
   const others = new Map();
   const candidates = [];
+  const seen = new Set(ignoredPaths);
   for (const entry of entries) {
     const path = cleanPath(entry.path);
+    if (seen.has(path)) continue;
+    seen.add(path);
     const skip = Boolean(skipReason(path)) || entry.file.size > MAX_FILE_BYTES;
     noteScan(path, skip);
     if (!skip) candidates.push({ path, file: entry.file });
@@ -734,23 +740,41 @@ function showDetail(node, edges) {
     field.append(key, el("pre", "", code));
     body.append(field);
   }
-  body.append(detailField("Source", node.source));
+  const copies = node.copies || [node];
+  if (copies.length > 1) {
+    const field = el("div");
+    field.append(el("span", "detail-key", `Defined in ${copies.length} places`));
+    for (const copy of copies) {
+      const line = el("span", "detail-val detail-copy", `${copy.source} · ${copy.scope || "default"}`);
+      line.title = copy.source;
+      field.append(line);
+    }
+    body.append(field);
+  } else {
+    body.append(detailField("Source", node.source));
+  }
   detailEl.append(head, body);
 }
 
-function paintSelection(svg) {
-  if (!lastGraph || !svg) return;
-  const near = selectedId ? neighbors(selectedId, lastGraph.edges || []) : null;
+function focusNode(svg, focus) {
+  const near = focus ? neighbors(focus, lastGraph.edges || []) : null;
   svg.querySelectorAll(".node").forEach((nodeEl) => {
     const id = nodeEl.getAttribute("data-id");
     nodeEl.classList.toggle("selected", id === selectedId);
     nodeEl.classList.toggle("dim", Boolean(near) && !near.has(id));
   });
   svg.querySelectorAll(".edge").forEach((edgeEl) => {
-    const linked = edgeEl.getAttribute("data-from") === selectedId || edgeEl.getAttribute("data-to") === selectedId;
-    edgeEl.classList.toggle("active", Boolean(selectedId) && linked);
-    edgeEl.classList.toggle("dim", Boolean(selectedId) && !linked);
+    const linked = Boolean(focus) && (edgeEl.getAttribute("data-from") === focus || edgeEl.getAttribute("data-to") === focus);
+    edgeEl.classList.toggle("active", linked);
+    edgeEl.classList.toggle("dim", Boolean(focus) && !linked);
+    edgeEl.setAttribute("marker-end", `url(#arrow-${linked ? "active" : edgeEl.dataset.kind})`);
+    if (linked) edgeEl.parentNode.append(edgeEl);
   });
+}
+
+function paintSelection(svg) {
+  if (!lastGraph || !svg) return;
+  focusNode(svg, selectedId);
   const node = (lastGraph.nodes || []).find((item) => item.id === selectedId) || null;
   showDetail(node && node.type !== "cluster" ? node : null, lastGraph.edges || []);
   const selectedEl = selectedId ? svg.querySelector(`.node[data-id="${CSS.escape(selectedId)}"]`) : null;
@@ -780,6 +804,100 @@ function keepVisible(svg, nodeEl) {
   applyView(svg);
 }
 
+function mergeRepeats(data) {
+  const nodes = data.nodes || [];
+  const first = new Map();
+  const alias = new Map();
+  const merged = [];
+  for (const node of nodes) {
+    const key = JSON.stringify([node.provider, node.type, node.name, node.group || ""]);
+    const kept = first.get(key);
+    if (!kept) {
+      const copy = { ...node, copies: [node] };
+      first.set(key, copy);
+      merged.push(copy);
+      alias.set(node.id, node.id);
+      continue;
+    }
+    kept.copies.push(node);
+    alias.set(node.id, kept.id);
+  }
+  if (merged.length === nodes.length) return data;
+  const seen = new Set();
+  const edges = [];
+  for (const edge of data.edges || []) {
+    const from = alias.get(edge.from) || edge.from;
+    const to = alias.get(edge.to) || edge.to;
+    const key = JSON.stringify([from, to, edge.kind]);
+    if (from === to || seen.has(key)) continue;
+    seen.add(key);
+    edges.push({ ...edge, from, to });
+  }
+  return { ...data, nodes: merged, edges };
+}
+
+const APP_LABELS = ["app.kubernetes.io/name", "app.kubernetes.io/instance", "app", "k8s-app", "application", "App", "Application"];
+
+function appLabel(node) {
+  const tags = node.tags || {};
+  for (const key of APP_LABELS) if (tags[key]) return tags[key];
+  return "";
+}
+
+function groupByApp(data) {
+  const nodes = data.nodes || [];
+  if (nodes.length < 8 || nodes.some((node) => node.group)) return data;
+  const owner = new Map();
+  for (const node of nodes) {
+    const label = appLabel(node);
+    if (label) owner.set(node.id, label);
+  }
+  const known = Array.from(new Set(owner.values())).sort((a, b) => b.length - a.length);
+  const names = new Map();
+  for (const node of nodes) {
+    if (owner.has(node.id)) continue;
+    const name = String(node.name || "");
+    const match = known.find((app) => name === app || name.startsWith(`${app}-`));
+    if (match) owner.set(node.id, match);
+    else names.set(node.id, name);
+  }
+  // Unlabeled resources that share a name or a leading prefix belong together.
+  const prefixes = new Map();
+  for (const name of names.values()) {
+    const parts = name.split(/[-_.]/);
+    for (let i = 1; i <= parts.length; i += 1) {
+      const prefix = parts.slice(0, i).join("-");
+      prefixes.set(prefix, (prefixes.get(prefix) || 0) + 1);
+    }
+  }
+  for (const [id, name] of names) {
+    const parts = name.split(/[-_.]/);
+    for (let i = parts.length; i >= 1; i -= 1) {
+      const prefix = parts.slice(0, i).join("-");
+      const count = prefixes.get(prefix);
+      if (count > 1 && count <= Math.max(12, nodes.length / 3) && prefix.length > 2) {
+        owner.set(id, prefix);
+        break;
+      }
+    }
+  }
+  for (const edge of data.edges || []) {
+    if (owner.has(edge.from) && !owner.has(edge.to)) owner.set(edge.to, owner.get(edge.from));
+    else if (owner.has(edge.to) && !owner.has(edge.from)) owner.set(edge.from, owner.get(edge.to));
+  }
+  const sizes = new Map();
+  for (const app of owner.values()) sizes.set(app, (sizes.get(app) || 0) + 1);
+  const apps = Array.from(sizes).filter(([, size]) => size > 1).map(([app]) => app);
+  if (apps.length < 2) {
+    if (new Set(nodes.map((node) => node.type)).size < 2) return data;
+    return { ...data, nodes: nodes.map((node) => ({ ...node, group: node.type })) };
+  }
+  const keep = new Set(apps);
+  const grouped = nodes.map((node) => ({ ...node, group: keep.has(owner.get(node.id)) ? owner.get(node.id) : "Other" }));
+  grouped.sort((a, b) => (a.group === "Other") - (b.group === "Other") || a.group.localeCompare(b.group));
+  return { ...data, nodes: grouped };
+}
+
 const CLUSTER_LIMIT = 250;
 let clusterTrail = [];
 
@@ -798,6 +916,15 @@ function clusterKeys(nodes) {
     if (new Set(keys).size > 1) return keys;
   }
   return nodes.map((node, index) => `Part ${Math.floor(index / CLUSTER_LIMIT) + 1}`);
+}
+
+function tally(nodes, keyOf) {
+  const counts = new Map();
+  for (const node of nodes) {
+    const key = keyOf(node);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return Array.from(counts).sort((a, b) => b[1] - a[1]);
 }
 
 function clusteredGraph(data) {
@@ -820,19 +947,20 @@ function clusteredGraph(data) {
     category: "Cluster",
     count: members.length,
     tech: nodeTech(members[0]),
+    kinds: tally(members, (node) => node.type),
+    categories: tally(members, (node) => node.category || "Other"),
   }));
-  const edges = [];
-  const seen = new Set();
+  const links = new Map();
   for (const edge of data.edges || []) {
     const from = owners.get(edge.from);
     const to = owners.get(edge.to);
     if (from === undefined || to === undefined || from === to) continue;
     const id = JSON.stringify([from, to]);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    edges.push({ from: `cluster:${from}`, to: `cluster:${to}`, kind: "reference" });
+    const link = links.get(id);
+    if (link) link.count += 1;
+    else links.set(id, { from: `cluster:${from}`, to: `cluster:${to}`, kind: edge.kind, count: 1 });
   }
-  return { nodes, edges, clustered: true, base: data, owners };
+  return { nodes, edges: Array.from(links.values()), clustered: true, base: data, owners };
 }
 
 function graphForCluster(view, key) {
@@ -840,7 +968,7 @@ function graphForCluster(view, key) {
   const ids = new Set(nodes.map((node) => node.id));
   const edges = (view.base.edges || []).filter((edge) => ids.has(edge.from) && ids.has(edge.to));
   const inner = { nodes, edges };
-  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : inner;
+  return nodes.length > CLUSTER_LIMIT ? clusteredGraph(inner) : groupByApp(mergeRepeats(inner));
 }
 
 function syncClusterBack() {
@@ -899,6 +1027,38 @@ function edgePath(from, to) {
   return `M ${x1} ${y1} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`;
 }
 
+const CATEGORY_COLORS = {
+  Network: "#3b82f6",
+  Compute: "#8b5cf6",
+  Config: "#10b981",
+  Scaling: "#f59e0b",
+  Security: "#ef4444",
+  Database: "#06b6d4",
+  Storage: "#14b8a6",
+  Messaging: "#ec4899",
+  Other: "#94a3b8",
+};
+
+function categoryColor(category) {
+  return CATEGORY_COLORS[category] || CATEGORY_COLORS.Other;
+}
+
+const SHORT_KINDS = { Deployment: "Deploy", Service: "Svc", HTTPRoute: "Routes", ConfigMap: "Config", ServiceAccount: "SA", ScaledObject: "Scale", StatefulSet: "Sts" };
+
+function shortKind(type) {
+  return SHORT_KINDS[type] || String(type).split(/::|_/).pop();
+}
+
+function mixSummary(kinds) {
+  const parts = [];
+  for (const [type, n] of kinds.slice(0, 3)) {
+    const next = [...parts, `${n} ${shortKind(type)}`].join(" · ");
+    if (parts.length && next.length > 30) break;
+    parts.push(`${n} ${shortKind(type)}`);
+  }
+  return clip(parts.join(" · "), 30);
+}
+
 function renderNode(item) {
   const { node, x, y, w, h } = item;
   const tech = nodeTech(node);
@@ -907,16 +1067,66 @@ function renderNode(item) {
   const tip = svgEl("title");
   tip.textContent = node.label;
   const pillW = tech.length * 6 + 12;
+  const copies = (node.copies || []).length;
+  const kind = clip(node.category || "Other", 14);
   group.append(
     tip,
     svgEl("rect", { class: "card", x, y, width: w, height: h, rx: 12 }),
     svgEl("rect", { class: `pill ${tone}`, x: x + 12, y: y + 12, width: pillW, height: 17, rx: 4 }),
     svgText(`pill-text ${tone}`, x + 12 + pillW / 2, y + 24, tech, { "text-anchor": "middle" }),
-    svgText("node-kind", x + w - 12, y + 24, clip(node.category || "Other", 16), { "text-anchor": "end" }),
+    svgText("node-kind", x + w - 12, y + 24, kind, { "text-anchor": "end" }),
     svgText("node-name", x + 12, y + 49, clip(node.name || node.label, 22)),
-    svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, 24)),
+    svgText("node-type", x + 12, y + 67, clip(node.cluster ? noun(node.count, "resource") : node.type, copies > 1 ? 19 : 24)),
   );
+  if (node.cluster) {
+    tip.textContent = `${node.name}\n${node.kinds.slice(0, 8).map(([type, n]) => `${n} ${type}`).join("\n")}`;
+    group.append(svgText("node-mix", x + 12, y + 86, mixSummary(node.kinds)));
+    let offset = x + 12;
+    for (const [category, n] of node.categories) {
+      const width = ((w - 24) * n) / node.count;
+      group.append(svgEl("rect", { class: "mix", x: offset, y: y + 96, width, height: 5, fill: categoryColor(category) }));
+      offset += width;
+    }
+  }
+  if (!node.cluster) {
+    group.append(svgEl("circle", { class: "kind-dot", cx: x + w - 12 - kind.length * 6 - 7, cy: y + 20.5, r: 3, fill: categoryColor(node.category) }));
+  }
+  if (copies > 1) {
+    const label = `×${copies}`;
+    const width = label.length * 6 + 10;
+    group.append(
+      svgEl("rect", { class: "copies", x: x + w - 12 - width, y: y + 55, width, height: 17, rx: 4 }),
+      svgText("copies-text", x + w - 12 - width / 2, y + 67, label, { "text-anchor": "middle" }),
+    );
+  }
   return group;
+}
+
+const EDGE_KINDS = {
+  traffic: "Traffic",
+  scaling: "Scaling",
+  identity: "Identity",
+  reference: "Reference",
+  depends_on: "Depends on",
+};
+
+function edgeKind(kind) {
+  if (kind === "selector") return "traffic";
+  return kind in EDGE_KINDS ? kind : "reference";
+}
+
+function paintLegend(kinds) {
+  const legend = document.getElementById("legend");
+  legend.innerHTML = "";
+  for (const [kind, label] of Object.entries(EDGE_KINDS)) {
+    if (!kinds.has(kind)) continue;
+    const item = el("span", "legend-item");
+    const line = svgEl("svg", { width: 22, height: 8, "aria-hidden": "true" });
+    line.append(svgEl("path", { class: `edge ${kind}`, d: "M1 4h20" }));
+    item.append(line, label);
+    legend.append(item);
+  }
+  legend.hidden = kinds.size === 0;
 }
 
 let renderToken = 0;
@@ -934,9 +1144,11 @@ async function renderGraph(data) {
 
   const svg = svgEl("svg", { role: "group", "aria-label": "Infrastructure diagram" });
   const defs = svgEl("defs");
-  const marker = svgEl("marker", { id: "arrow", viewBox: "0 0 10 12", refX: 8, refY: 6, markerWidth: 10, markerHeight: 12, markerUnits: "userSpaceOnUse", orient: "auto" });
-  marker.append(svgEl("path", { class: "arrow", d: "M3 1l5 5-5 5" }));
-  defs.append(marker);
+  for (const kind of [...Object.keys(EDGE_KINDS), "active"]) {
+    const marker = svgEl("marker", { id: `arrow-${kind}`, viewBox: "0 0 10 12", refX: 8, refY: 6, markerWidth: 10, markerHeight: 12, markerUnits: "userSpaceOnUse", orient: "auto" });
+    marker.append(svgEl("path", { class: `arrow ${kind}`, d: "M3 1l5 5-5 5" }));
+    defs.append(marker);
+  }
   svg.append(defs);
   const world = svgEl("g", { class: "world" });
 
@@ -953,19 +1165,31 @@ async function renderGraph(data) {
   }
 
   const seen = new Set();
+  const kinds = new Set();
+  const counts = [];
+  const edgeLayer = svgEl("g", { class: "edges" });
+  world.append(edgeLayer);
   for (const edge of edges) {
     const from = placed[edge.from];
     const to = placed[edge.to];
     const key = `${edge.from}->${edge.to}`;
     if (!from || !to || seen.has(key)) continue;
     seen.add(key);
-    world.append(svgEl("path", {
-      class: edge.kind === "depends_on" ? "edge depends" : "edge",
+    const kind = edgeKind(edge.kind);
+    kinds.add(kind);
+    edgeLayer.append(svgEl("path", {
+      class: `edge ${kind}`,
+      "data-kind": kind,
       d: edgePath(from, to),
-      "marker-end": "url(#arrow)",
+      "marker-end": `url(#arrow-${kind})`,
       "data-from": edge.from,
       "data-to": edge.to,
     }));
+    if (edge.count) {
+      const path = edgeLayer.lastChild;
+      const mid = path.getPointAtLength(path.getTotalLength() / 2);
+      counts.push(svgText("edge-count", mid.x, mid.y + 4, String(edge.count), { "text-anchor": "middle" }));
+    }
   }
 
   for (const item of Object.values(placed)) {
@@ -984,6 +1208,12 @@ async function renderGraph(data) {
       event.stopPropagation();
       activate();
     });
+    group.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse" && !selectedId && !drag) focusNode(svg, item.node.id);
+    });
+    group.addEventListener("pointerleave", () => {
+      if (!selectedId) focusNode(svg, null);
+    });
     group.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
@@ -992,10 +1222,12 @@ async function renderGraph(data) {
     world.append(group);
   }
 
+  world.append(...counts);
   svg.append(world);
   diagramEl.innerHTML = "";
   diagramEl.classList.toggle("large", nodes.length > 120);
   diagramEl.append(svg);
+  paintLegend(kinds);
   diagramEl.hidden = false;
   fitView(svg, width, height);
   showDetail(null, edges);
@@ -1058,6 +1290,7 @@ function resetDiagram() {
   diagramEl.hidden = true;
   diagramEl.innerHTML = "";
   warningsEl.hidden = true;
+  document.getElementById("legend").hidden = true;
   showDetail(null, []);
   mermaidSource.hidden = true;
   syncControls();
@@ -1150,7 +1383,7 @@ async function draw(message) {
       face("listen");
     } else {
       sourceGraph = data;
-      const viewData = count > CLUSTER_LIMIT && graphMode !== "full" ? clusteredGraph(data) : data;
+      const viewData = count > CLUSTER_LIMIT && graphMode !== "full" ? clusteredGraph(data) : mergeRepeats(data);
       setBusy("draw", `Laying out ${noun(count, "resource")}…`, "Placing cards on the canvas");
       await renderGraph(viewData);
       if (token !== drawToken) return;
@@ -1177,7 +1410,7 @@ async function drawPending(mode) {
   const token = drawToken;
   setBusy("draw", `Laying out ${noun(data.nodes.length, "resource")}…`, "Placing cards on the canvas");
   await new Promise((resolve) => setTimeout(resolve, 30));
-  await renderGraph(mode === "full" ? data : clusteredGraph(data));
+  await renderGraph(mode === "full" ? mergeRepeats(data) : clusteredGraph(data));
   if (token !== drawToken) return;
   busy = null;
   syncControls();
@@ -1387,6 +1620,11 @@ document.querySelectorAll("[data-filter]").forEach((button) => {
   });
 });
 fileListEl.addEventListener("scroll", paintFileWindow);
+document.getElementById("toggle-samples").addEventListener("click", () => {
+  samplesOpen = !samplesOpen;
+  syncControls();
+  paintFileWindow();
+});
 document.getElementById("draw-clustered").addEventListener("click", () => drawPending("clustered"));
 document.getElementById("draw-full").addEventListener("click", () => drawPending("full"));
 document.getElementById("state-action").addEventListener("click", () => draw());

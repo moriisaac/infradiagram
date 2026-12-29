@@ -72,3 +72,40 @@ def test_terraform_modules_can_reuse_addresses():
     assert not graph.warnings
     edges = {(e.source, e.target) for e in graph.edges}
     assert edges == {("a:aws_subnet.app", "a:aws_vpc.main"), ("b:aws_subnet.app", "b:aws_vpc.main")}
+
+
+def manifest(kind, name, spec="", extra=""):
+    return f"apiVersion: v1\nkind: {kind}\nmetadata:\n  name: {name}\n{extra}spec:\n{spec or '  {}'}\n"
+
+
+def test_kubernetes_traffic_scaling_and_identity_links():
+    docs = [
+        manifest("HTTPRoute", "web", "  rules:\n    - backendRefs:\n        - name: web\n      filters:\n        - extensionRef:\n            kind: Middleware\n            name: auth"),
+        manifest("Middleware", "auth"),
+        manifest("Service", "web", "  selector:\n    app: web"),
+        manifest("Deployment", "web", "  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      serviceAccountName: web"),
+        manifest("ServiceAccount", "web"),
+        manifest("ScaledObject", "web", "  scaleTargetRef:\n    name: web"),
+        manifest("RoleBinding", "web", extra="roleRef:\n  kind: Role\n  name: reader\nsubjects:\n  - kind: ServiceAccount\n    name: web\n"),
+        manifest("Role", "reader"),
+    ]
+    graph = build_graph({"app.yaml": "---\n".join(docs)})
+    edges = {(e.source, e.target, e.kind) for e in graph.edges}
+    assert ("HTTPRoute/web", "Service/web", "traffic") in edges
+    assert ("HTTPRoute/web", "Middleware/auth", "traffic") in edges
+    assert ("ScaledObject/web", "Deployment/web", "scaling") in edges
+    assert ("Deployment/web", "ServiceAccount/web", "identity") in edges
+    assert ("RoleBinding/web", "Role/reader", "identity") in edges
+    assert ("RoleBinding/web", "ServiceAccount/web", "identity") in edges
+    deployment = next(n for n in graph.nodes if n.id == "Deployment/web")
+    assert deployment.tags["app"] == "web"
+
+
+def test_categories_cover_kubernetes_kinds():
+    from infragraph.grouping import category_for
+
+    assert category_for("ScaledObject") == "Scaling"
+    assert category_for("ServiceAccount") == "Security"
+    assert category_for("Middleware") == "Network"
+    assert category_for("ReferenceGrant") == "Network"
+    assert category_for("Service") == "Network"

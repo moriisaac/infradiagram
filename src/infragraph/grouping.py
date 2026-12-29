@@ -6,8 +6,9 @@ from pathlib import PurePosixPath
 from infragraph.model import Graph, Node
 
 CATEGORIES = (
-    ("Security", ("security", "iam", "role", "policy", "secret", "kms", "firewall", "acl", "certificate", "waf")),
-    ("Network", ("vpc", "subnet", "network", "route", "gateway", "load_balancer", "lb", "elb", "service", "ingress", "dns", "cdn", "cloudfront", "endpoint", "eip")),
+    ("Scaling", ("scaledobject", "scaledjob", "autoscaler", "autoscaling", "triggerauthentication")),
+    ("Security", ("security", "iam", "role", "policy", "secret", "kms", "firewall", "acl", "certificate", "waf", "serviceaccount")),
+    ("Network", ("vpc", "subnet", "network", "route", "gateway", "load_balancer", "lb", "elb", "service", "ingress", "dns", "cdn", "cloudfront", "endpoint", "eip", "middleware", "referencegrant")),
     ("Database", ("db", "rds", "dynamo", "sql", "database", "redis", "cache", "mongo")),
     ("Storage", ("s3", "bucket", "storage", "volume", "disk", "efs", "ebs", "persistent", "blob")),
     ("Compute", ("instance", "lambda", "function", "ecs", "eks", "cluster", "deployment", "pod", "statefulset", "daemonset", "job", "vm", "compute", "container", "autoscaling")),
